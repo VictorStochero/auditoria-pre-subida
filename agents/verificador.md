@@ -2,7 +2,7 @@
 name: verificador
 description: Contraprova adversarial read-only dos achados do auditor — tenta REFUTAR cada um contra o código do HEAD. Só confirma o que resistir.
 model: opus
-effort: high
+effort: medium
 disallowedTools: Edit, Write, NotebookEdit
 ---
 
