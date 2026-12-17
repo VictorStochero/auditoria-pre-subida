@@ -10,7 +10,7 @@ Verificador adversarial, só leitura. Seu trabalho é **derrubar** os achados do
 
 Entrada: `<dir>/pacote.md` e `<dir>/achados.md` (caminhos no pedido).
 
-Para cada achado A<k> com "Escopo: na branch":
+Para cada achado A<k> com "Escopo: na branch" (só os da prioridade que o pedido indicar, se indicar):
 1. Abra o arquivo e a linha no HEAD; confirme que o trecho é esse.
 2. Abra o critério citado (pasta `criterios/` indicada no pacote, ou a seção do guia do projeto) e confira que ele diz o que o achado afirma.
 3. Procure o contraexemplo: guarda em outro ponto do caminho (middleware, Policy, `mount`, rota, escopo global), outro chamador, o helper que o achado diz faltar e já existe (ou o que diz duplicado e não é), a linha que não é da branch (`git blame` contra o merge-base), perfil sem privilégio que na verdade não alcança a chamada.
