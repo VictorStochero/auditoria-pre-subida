@@ -61,6 +61,11 @@ Grave em `$D`:
 Diff grande (mais de ~40 arquivos ou ~3.000 linhas): divida por domínio/pasta em até 4 fatias, um `pacote-<fatia>.md` cada, e um auditor por fatia em paralelo.
 
 ## 4. Auditor
+**Nível da auditoria** (a sessão decide pelo diff, sem agente; registre no `pacote.md` e no veredito):
+- **Alto risco**: há gatilho de segurança (abaixo), o diff toca migration (`migrations/`, `alembic/`, `prisma/`), pagamento ou alteração de dado de produção, ou o diff é grande (fatias). Auditor com esforço `high`, auditor de segurança extra e contraprova de todo achado (etapa 5).
+- **Normal**: o resto. Um auditor só, com esforço `medium` (worker com `--effort medium`; subagente com `effort: "medium"`), sem auditor de segurança extra; contraprova só para achado P0/P1. Achado P2/P3 a sessão confere lendo o `Onde` citado: o que não fecha no código sai com o motivo no veredito, o resto segue.
+- Na dúvida, alto risco. O auditor continua Opus nos dois níveis.
+
 Despache o subagente `auditoria-pre-subida:auditor` (Opus, só leitura) com o pedido: "Audite o pacote em `<D>/pacote.md`." Grave a resposta em `$D/achados.md` (fatias: concatene).
 Se o ambiente impuser outro despachante para revisão (ex.: worker do Orca), use-o com o mesmo agente (`claude --agent auditoria-pre-subida:auditor`) e o mesmo pedido; vale também para o auditor de segurança abaixo e para o verificador.
 
@@ -71,7 +76,7 @@ Se o ambiente impuser outro despachante para revisão (ex.: worker do Orca), use
 Com gatilho, despache **em paralelo** ao auditor principal uma segunda instância de `auditoria-pre-subida:auditor` com "Audite o pacote em `<D>/pacote.md` com foco: segurança." e grave a resposta em `$D/achados-seguranca.md`. Junte as duas listas em `achados.md`: mesmo Onde + mesmo critério = um achado só (fica o de caminho completo), numeração A<k> contínua. Com fatias, um auditor de segurança por fatia que tenha gatilho.
 
 ## 5. Contraprova
-Com ao menos um achado "na branch", despache `auditoria-pre-subida:verificador` com "Contraprove `<D>/achados.md` com o pacote `<D>/pacote.md`." Grave em `$D/verificacao.md`. Achado REFUTADO sai; prioridade revista vale a do verificador. **INCONCLUSIVO** (o caminho fecha no código, mas depende de fato fora dele) segue para a etapa 6. Divergência que você não consegue decidir lendo o código: leve ao usuário.
+Com ao menos um achado "na branch" (no nível normal, só P0/P1), despache `auditoria-pre-subida:verificador` com "Contraprove `<D>/achados.md` com o pacote `<D>/pacote.md`." Grave em `$D/verificacao.md`. Achado REFUTADO sai; prioridade revista vale a do verificador. **INCONCLUSIVO** (o caminho fecha no código, mas depende de fato fora dele) segue para a etapa 6. Divergência que você não consegue decidir lendo o código: leve ao usuário.
 
 ## 6. Decisões do dono
 Achado com "Decisão do dono: sim" (inclusive `entrega § E6`: "aceitar a nova regra?") vai ao usuário como pergunta interativa (AskUserQuestion, até 4 por vez), com o contexto para decidir sem abrir o código e a opção recomendada pelo guia. Resposta que mantém o código como está (exceção aceita) tira o achado do gate e fica registrada no veredito; resposta que manda corrigir mantém o achado.
@@ -83,6 +88,7 @@ Grave `$D/veredito.md` — **a primeira linha é lida pelo hook**:
 ```
 VEREDITO: APROVADO | REPROVADO
 Branch: <branch> · HEAD: <sha completo> · base: <base> @ <merge-base curto> · <data>
+Nível: alto risco | normal (<motivo>)
 Validação da stack: ok | falhou (<comando>)
 Scanners: gitleaks <n|não rodou> · trufflehog <…> · semgrep <…> · dependências <…|não se aplica>
 Na branch: <n> confirmados (P0 <a> · P1 <b> · P2 <c> · P3 <d>) · refutados <r> · inconclusivos <i>
