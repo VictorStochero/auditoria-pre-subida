@@ -102,12 +102,15 @@ Validação da stack: ok | falhou (<comando>)
 Scanners: gitleaks <n|não rodou> · trufflehog <…> · semgrep <…> · dependências <…|não se aplica>
 Na branch: <n> confirmados (P0 <a> · P1 <b> · P2 <c> · P3 <d>) · refutados <r> · inconclusivos <i>
 Exceções decididas pelo dono: <lista ou "nenhuma">
+Fora da conta: <só os ids de achados.md que não contam, separados por vírgula (ex.: A2, A5) | nenhum>
 
 <os achados confirmados, no formato do auditor, com a prioridade final>
 
 ## Pré-existente (não reprova)
 <lista do auditor>
 ```
+`Na branch` conta o que fica depois das etapas 5 e 6, com a prioridade revista pela contraprova (inconclusivo que o dono manteve conta). `Fora da conta` lista os ids tirados por exceção do dono, inconclusivo descartado ou fusão com outro achado — não os refutados, que saem por `verificacao.md`. O `medir.py` confere os dois e avisa se a conta divergir.
+
 APROVADO só com: validação ok, auditor principal **e** de segurança concluídos (em cada fatia) **e** zero achado confirmado na branch fora das exceções decididas pelo dono. A exceção é o diff vazio sem achado de scanner (etapa 1), sem o que auditar.
 
 Mostre ao usuário uma tabela (achado · prioridade · arquivo:linha · correção em uma linha) e o veredito. Reprovado: corrigir na branch, commitar e rodar esta skill de novo (etapa 3, Reauditoria), qualquer que seja a prioridade.

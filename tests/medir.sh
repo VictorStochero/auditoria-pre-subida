@@ -120,14 +120,75 @@ diz sim 'AVISO: a contraprova declara 1 refutado' "placar diz refutado que não 
 
 grava menos veredito.md 'VEREDITO: REPROVADO\nNa branch: 3 confirmados (P0 0 · P1 3)\n'
 roda menos "$um"
-diz sim 'AVISO: o veredito declara 3 confirmados e só 1' "veredito com mais achados que os lidos"
+diz sim 'AVISO: o veredito declara 3 confirmados (P1 3) e foram contados 1' "veredito com mais achados que os lidos"
 
 grava repetido verificacao.md '## A1\n- Resultado: REFUTADO\n'
 roda repetido "$um""$um"
-diz sim 'AVISO: id refutado repetido' "refutação que derruba dois achados"
+diz sim 'AVISO: id repetido' "refutação que derruba dois achados"
 
 grava normal veredito.md 'VEREDITO: REPROVADO\nNa branch: 1 confirmados (P1 1) · refutados 0\n'
 grava normal verificacao.md 'Placar: 1 confirmados · 0 refutados\n## A1\n- Resultado: CONFIRMADO\n'
 roda normal "Resumo: A1 (P1) é o único. Todos \"Escopo: na branch\".\\nA1 (P1): resumo do bloco abaixo.\\n$um- Evidência: x\\n\\n## Achados anteriores\\n- A1: corrigido em abc\\n- A2 (P2, x): não corrigido\\n"
-diz nao 'AVISO: \(bloco\|a contraprova\|o veredito declara\|id refutado\|nenhum\)' "formato normal não avisa"
+diz nao 'AVISO: \(bloco\|a contraprova\|o veredito declara\|id repetido\|a linha\|nenhum\)' "formato normal não avisa"
+
+# Tudo o que verificador.md e a skill geram e muda a contagem.
+achado() { printf '## %s — t\\n- Escopo: na branch\\n- Prioridade: %s\\n\\n' "$1" "$2"; }
+bloco() { printf '## %s\\n- Resultado: %s\\n- Prova: x\\n- Prioridade: %s\\n\\n' "$1" "$2" "$3"; }
+placar() { printf 'Placar: 1 confirmados · %s refutados · 0 inconclusivos · %s com prioridade revista\\n\\n' "$1" "$2"; }
+
+grava revista verificacao.md "$(placar 0 1)$(bloco A1 CONFIRMADO 'revista P1 → P3, motivo')"
+roda revista "$(achado A1 P1)"
+confere "prioridade revista vale a da contraprova" "$(prios "'P3'")"
+diz nao 'AVISO: a contraprova' "revisão aplicada não avisa"
+
+grava formas verificacao.md "$(bloco A1 CONFIRMADO 'revista de P2 para P1: visível')$(bloco A2 CONFIRMADO 'revista para P2 (passa de P3 para P2)')$(bloco A3 CONFIRMADO 'mantida P2 (A3). A9 revista de P3 para P1')$(bloco A4 'CONFIRMADO EM PARTE' 'as fatias divergem; fica P3 (revista P2 → P3)')$(bloco A5 CONFIRMADO 'revista P1 -> P0')"
+roda formas "$(achado A1 P2)\\n$(achado A2 P3)\\n$(achado A3 P2)\\n$(achado A4 P2)\\n$(achado A5 P1)"
+confere "formas reais de revisão" "$(prios "'P1','P2','P2','P3','P0'")"
+
+grava linha verificacao.md '- A1: CONFIRMADO, revista P1 → P2 (x).\nA2 INCONCLUSIVO, P3 mantida. Arquivo.cs:1 (ver P0 antigo)\n'
+roda linha "$(achado A1 P1)\\n$(achado A2 P2)"
+confere "revisão em linha solta; inconclusivo conta" "$(prios "'P2','P3'")"
+
+grava mantida verificacao.md "$(bloco A1 CONFIRMADO 'mantida P1')$(bloco A2 CONFIRMADO 'mantida P2')"
+roda mantida "$(achado A1 P1)\\n$(achado A2 '')\\n$(achado A1 P3)"
+confere "mantida não sobrescreve; só preenche o que não foi lido" "$(prios "'P1','P2','P3'")"
+diz nao 'AVISO: id repetido' "id repetido sem mudança não avisa"
+
+grava cai verificacao.md "$(placar 1 1)$(bloco A1 CONFIRMADO 'revista P1 → P2')$(bloco A2 REFUTADO 'revista P2 → cai (refutado)')"
+roda cai "$(achado A1 P1)\\n$(achado A2 P2)"
+confere "revista para cai: sai como refutado" "$(prios "'P2'")"
+diz nao 'AVISO: a contraprova' "placar com refutado e revista não avisa"
+
+grava semid verificacao.md "$(placar 0 2)$(bloco A1 CONFIRMADO 'revista P1 → P2')$(bloco G5 CONFIRMADO 'revista P2 → P1')"
+roda semid "$(achado A1 P1)"
+diz sim 'AVISO: a contraprova declara 2 prioridade(s) revista(s) e 1' "revisão sem achado de mesmo id avisa"
+
+grava fora veredito.md 'VEREDITO: REPROVADO\nExceções decididas pelo dono: nenhuma (A1 corrigido antes)\nFora da conta: A2, A3, S-A1\nNa branch: 2 confirmados (P0 0 · P1 1 · P2 0 · P3 1)\n'
+roda fora "$(achado A1 P1)\\n$(achado A2 P2)\\n$(achado A3 P2)\\n$(achado S-A1 P0)\\n$(achado A4 P3)"
+confere "exceção, fundido e inconclusivo descartado saem pela linha Fora da conta" "$(prios "'P1','P3'")"
+diz nao 'AVISO: \(o veredito\|a linha\)' "conta igual ao veredito não avisa"
+
+grava nada veredito.md 'Fora da conta: nenhum\nExceções decididas pelo dono: A1 (x)\n'
+roda nada "$(achado A1 P1)"
+confere "Fora da conta: nenhum não tira nada" "$(prios "'P1'")"
+
+grava errado veredito.md 'Fora da conta: A7\n'
+roda errado "$(achado A1 P1)"
+diz sim 'AVISO: a linha Fora da conta cita A7' "id que não existe avisa"
+
+grava mais veredito.md 'VEREDITO: APROVADO\nNa branch: 0 confirmados em aberto\n'
+roda mais "$(achado A1 P1)"
+diz sim 'AVISO: o veredito declara 0 confirmados' "contou mais que o veredito"
+
+grava porprio veredito.md 'VEREDITO: REPROVADO\nNa branch: 2 confirmados (P1 1 · P3 1)\n'
+roda porprio "$(achado A1 P1)\\n$(achado A2 P1)"
+diz sim 'AVISO: o veredito declara 2 confirmados (P1 1 · P3 1) e foram contados 2 (P1 2)' "mesmo total, prioridades diferentes"
+
+codigo='## A1 — t\n- Escopo: na branch\n- Evidência:\n```sh\n# comentário\n## Título dentro do código\n- Prioridade: P0\n```\n    # comentário recuado\n# comentário sem cerca\n- Prioridade: P2\n'
+roda codigo "$codigo"
+confere "linha com # em código não corta o bloco" "$(prios "'P2'")"
+diz nao 'AVISO: \(bloco\|há achado\)' "trecho de código não gera aviso"
+
+roda cercado "\`\`\`\\n$(achado A1 P1)\\n$(achado A2 P2)\\n\`\`\`\\n"
+confere "relatório inteiro dentro de cerca ainda é lido" "$(prios "'P1','P2'")"
 [ $falhas = 0 ] && echo "tudo ok" || exit 1

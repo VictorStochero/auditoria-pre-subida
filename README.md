@@ -88,7 +88,7 @@ Os scanners da etapa 1 usam o que estiver instalado; ausente → o veredito regi
 
 ## Medição
 
-Cada rodada, aprovada ou não, grava o veredito e o tempo por etapa, os tokens por agente e os achados em `.git/auditoria/<sha>/metricas.json`, com uma linha por commit em `.git/auditoria/metricas.tsv`. Precisa de Python 3; sem ele a auditoria segue e avisa que não mediu. O `medir.py` também avisa quando falta o veredito, quando há achado que ele não conseguiu ler e quando a contagem não bate com a do veredito ou com o placar da contraprova. Os tokens vêm dos registros de sessão do Claude Code em `~/.claude` e `~/.claude-*`; outras pastas de conta entram por `MEDIR_CONFIG_DIRS`. Agentes de outra família (ex.: Codex) não são medidos.
+Cada rodada, aprovada ou não, grava o veredito e o tempo por etapa, os tokens por agente e os achados em `.git/auditoria/<sha>/metricas.json`, com uma linha por commit em `.git/auditoria/metricas.tsv`. Precisa de Python 3; sem ele a auditoria segue e avisa que não mediu. O `medir.py` também avisa quando falta o veredito, quando há achado que ele não conseguiu ler e quando a contagem não bate com a linha `Na branch` do veredito, no formato da skill (para mais ou para menos, no total ou por prioridade), ou com o placar de refutados e revistos da contraprova. A contagem usa a prioridade revista pela contraprova e ignora os refutados e os ids da linha `Fora da conta` do veredito. Os tokens vêm dos registros de sessão do Claude Code em `~/.claude` e `~/.claude-*`; outras pastas de conta entram por `MEDIR_CONFIG_DIRS`. Agentes de outra família (ex.: Codex) não são medidos.
 
 ## Desenvolvimento
 
