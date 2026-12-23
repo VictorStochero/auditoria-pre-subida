@@ -104,28 +104,75 @@ def tokens(sha, inicio):
     return papeis
 
 
+# formas levantadas em auditorias reais: S-A1, G-A1 (prefixo), Aa6 (fatia), G1 e V1 (grupo)
+ID = r"(?:[A-Z]{1,4}-)?(?:A[a-z]?|G|V)\d+"
+
+
+def markdown(caminho):
+    # relatório colado do worker_done vem recuado
+    return re.sub(rf"^[ \t]+(?=#|- |\**{ID}\b)", "", ler(caminho), flags=re.M)
+
+
+def campos(nome):
+    return rf"(?:^(?:- )?|· )\**{nome}(?: proposta)?\**:\**"
+
+
 def achados(d):
-    refutados = {m.group(1) for m in re.finditer(
-        r"^## (A\d+)\b(?:(?!^## ).)*?Resultado:\s*REFUTADO", ler(d / "verificacao.md"), re.M | re.S)}
-    lista = []
-    for bloco in re.split(r"^(?=## )", ler(d / "achados.md"), flags=re.M):
-        cab = re.match(r"## (A\d+)\b(.*)", bloco)
+    """(achados lidos na branch, avisos do que há nos arquivos e não entrou na conta)."""
+    contra = markdown(d / "verificacao.md")
+    refutados = {m[1] for m in re.finditer(
+        rf"^#{{2,6}} +\**({ID})\b(?:(?!^#).)*?Resultado\**:\**\s*\**REFUTADO", contra, re.M | re.S)}
+    refutados |= set(re.findall(rf"^(?:- )?\**({ID})\b\**\s*[:—-]?\s*\**REFUTADO\b", contra, re.M))
+
+    texto = markdown(d / "achados.md")
+    lista, ids, nao_lidos, derrubados = [], [], [], []
+    for bloco in re.split(rf"^(?=##? |###+ +\**{ID}\b)", texto, flags=re.M):
         # bloco da contraprova concatenado não é achado
-        if (not cab or cab.group(1) in refutados or "Escopo: pré-existente" in bloco
-                or re.search(r"^- Resultado: (CONFIRMADO|REFUTADO|INCONCLUSIVO)", bloco, re.M)):
+        if re.search(r"^(?:- )?\**Resultado\**:\**\s*\**(CONFIRMADO|REFUTADO|INCONCLUSIVO)", bloco, re.M):
+            continue
+        vezes = {n: len(re.findall(campos(n), bloco, re.M)) for n in ("Escopo", "Dimensão", "Prioridade")}
+        cab = re.match(rf"#{{2,6}} +\**({ID})\b(.*)", bloco)
+        if not cab:
+            if any(vezes.values()) and not re.match(r"#+ +\**(Pré-existente|Achados anteriores)", bloco):
+                nao_lidos.append(bloco.strip().splitlines()[0])
+            continue
+        ids.append(cab[1])
+        if vezes["Escopo"] > 1 or vezes["Dimensão"] > 1:
+            nao_lidos.append(f"dentro de {cab[1]}")
+        if cab[1] in refutados:
+            derrubados.append(cab[1])
+            continue
+        if re.search(campos("Escopo") + r"\s*\**pré-existente", bloco, re.M):
             continue
         # nas auditorias reais os campos também vêm na mesma linha, com "·", ou a prioridade só no título
-        campo = lambda nome: (re.search(rf"(?:^- |· ){nome}(?: proposta)?: ([^\n—·]+)", bloco, re.M)
-                              or [None, "?"])[1].strip()
-        prio = re.search(r"\bP[0-3]\b", campo("Prioridade")) or re.search(r"\bP[0-3]\b", cab.group(2))
+        campo = lambda nome: (re.search(campos(nome) + r" ([^\n—·]+)", bloco, re.M) or [None, "?"])[1].strip()
+        prio = re.search(r"\bP[0-3]\b", campo("Prioridade")) or re.search(r"\bP[0-3]\b", cab[2])
         lista.append({"prioridade": prio[0] if prio else "?", "dimensao": campo("Dimensão"),
                       "criterio": campo("Critério")})
-    return lista
+    # achado em linha solta ("A2 (P2, …)" ou "A2 P1 …"), sem bloco próprio
+    nao_lidos += [m[0] for m in re.finditer(rf"^\**({ID})\**\s*(?:\(\s*P[0-3]|P[0-3]\b).*", texto, re.M)
+                  if m[1] not in ids]
+
+    avisos = []
+    if nao_lidos:
+        avisos.append(f"bloco de achado não lido ({len(nao_lidos)}, ex.: {nao_lidos[0][:60]!r}); "
+                      "a contagem não vale.")
+    elif texto.strip() and not ids and not re.search(r"^(Nenhum achado|Resumo: (0|[Nn]enhum) achados?)", texto, re.M):
+        avisos.append("nenhum achado foi lido de achados.md (fora do formato `## A<k>`); a contagem não vale.")
+    placar = [int(n) for n in re.findall(r"Placar:[^\n]*?\b(\d+) refutados?\b", contra)]
+    if placar and sum(placar) != len(refutados):
+        avisos.append(f"a contraprova declara {sum(placar)} refutado(s) e {len(refutados)} foram lidos.")
+    if len(derrubados) > len(set(derrubados)):
+        avisos.append("id refutado repetido em achados.md: a refutação derrubou mais de um achado.")
+    if any(a["prioridade"] == "?" for a in lista):
+        avisos.append("há achado sem prioridade lida; a contagem por prioridade não vale.")
+    return lista, avisos
 
 
 def main(d):
     sha, veredito = d.name, ler(d / "veredito.md")
     inicio, fim, etapas = tempos(d)
+    lidos, avisos = achados(d)
     pega = lambda padrao: (re.search(padrao, veredito, re.M) or [None, "?"])[1].strip()
     dados = {
         "sha": sha,
@@ -135,7 +182,7 @@ def main(d):
         "fatias": len(list(d.glob("pacote-*.md"))) or 1,
         "segundos_total": fim - inicio if inicio else None,
         "segundos_por_etapa": etapas,
-        "achados": achados(d),
+        "achados": lidos,
         "tokens": tokens(sha, inicio) if inicio else {},
     }
     historico = d.parent / "metricas.tsv"
@@ -170,12 +217,11 @@ def main(d):
         print(f"AVISO: tokens não medidos para: {', '.join(sorted(faltam))}.")
     if dados["veredito"] == "?":
         print("AVISO: veredito não lido (veredito.md ausente ou sem a linha `VEREDITO:`).")
-    texto = ler(d / "achados.md")
-    if texto.strip() and not re.search(r"^(## A\d+\b|Nenhum achado|Resumo: (0|[Nn]enhum) achados?)", texto, re.M):
-        print("AVISO: nenhum achado foi lido de achados.md (fora do formato `## A<k>`); a contagem não vale.")
-    if any(a["prioridade"] == "?" for a in dados["achados"]):
-        print("AVISO: há achado sem prioridade lida; a contagem por prioridade não vale.")
-
+    declarados = pega(r"^Na branch: (\d+) confirmados")
+    if declarados != "?" and len(lidos) < int(declarados):
+        avisos.append(f"o veredito declara {declarados} confirmados e só {len(lidos)} foram lidos de achados.md.")
+    for aviso in avisos:
+        print(f"AVISO: {aviso}")
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or not Path(sys.argv[1]).is_dir():

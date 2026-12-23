@@ -49,7 +49,7 @@ O fluxo:
 5. **Decisões do dono** e inconclusivos viram perguntas interativas.
 6. **Veredito** em `.git/auditoria/<sha>/veredito.md`: qualquer achado confirmado no que a branch toca reprova. Dívida pré-existente é listada e não reprova.
 
-Reprovou: corrija, commite e rode de novo, qualquer que seja a prioridade dos achados. A reauditoria confere as correções e olha só o que mudou desde o último commit em que o auditor concluiu, em paralelo à validação e aos scanners; se ele ainda não concluiu em nenhum (a rodada caiu na validação), a auditoria é completa.
+Reprovou: corrija, commite e rode de novo, qualquer que seja a prioridade dos achados. A reauditoria confere as correções e olha só o que mudou desde o último commit auditado por completo (auditor principal e de segurança, em todas as fatias), em paralelo à validação e aos scanners; sem um assim — inclusive quando as rodadas anteriores são de antes da 1.8.0 ou caíram na validação —, a auditoria é completa.
 
 ## O que o hook bloqueia
 
@@ -88,7 +88,7 @@ Os scanners da etapa 1 usam o que estiver instalado; ausente → o veredito regi
 
 ## Medição
 
-Cada rodada, aprovada ou não, grava o veredito e o tempo por etapa, os tokens por agente e os achados em `.git/auditoria/<sha>/metricas.json`, com uma linha por commit em `.git/auditoria/metricas.tsv`. Precisa de Python 3; sem ele a auditoria segue e avisa que não mediu. O `medir.py` também avisa quando falta o veredito ou o `achados.md` está fora do formato e nada foi contado. Os tokens vêm dos registros de sessão do Claude Code em `~/.claude` e `~/.claude-*`; outras pastas de conta entram por `MEDIR_CONFIG_DIRS`. Agentes de outra família (ex.: Codex) não são medidos.
+Cada rodada, aprovada ou não, grava o veredito e o tempo por etapa, os tokens por agente e os achados em `.git/auditoria/<sha>/metricas.json`, com uma linha por commit em `.git/auditoria/metricas.tsv`. Precisa de Python 3; sem ele a auditoria segue e avisa que não mediu. O `medir.py` também avisa quando falta o veredito, quando há achado que ele não conseguiu ler e quando a contagem não bate com a do veredito ou com o placar da contraprova. Os tokens vêm dos registros de sessão do Claude Code em `~/.claude` e `~/.claude-*`; outras pastas de conta entram por `MEDIR_CONFIG_DIRS`. Agentes de outra família (ex.: Codex) não são medidos.
 
 ## Desenvolvimento
 

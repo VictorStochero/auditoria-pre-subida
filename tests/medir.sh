@@ -46,7 +46,7 @@ roda variacoes '## A1 P1 entrega — Decisão do dono: sim\n\n## A2 — dois\n- 
 confere "prioridade no título, campos na mesma linha e ponto final" "[a['prioridade'] for a in m['achados']]==['P1','P2','P3'] and m['achados'][1]['dimensao']=='ponytail'"
 diz nao 'nenhum achado foi lido' "formato lido não avisa"
 
-roda solto 'A1 (P2, entrega): quebra teste.\n'
+roda solto 'Um achado P2 de entrega: quebra teste.\n'
 diz sim 'AVISO: nenhum achado foi lido' "achados.md com conteúdo e nada lido"
 diz sim 'AVISO: veredito não lido' "rodada sem veredito.md"
 diz nao 'tokens não medidos para: auditor' "rodada sem pacote não cobra auditor"
@@ -74,4 +74,60 @@ worker contra "Papel: verificador\\\\nContraprove \`/r/auditoria/$sha/achados.md
 d=$tmp/repo/auditoria/$sha
 HOME=$tmp/casa MEDIR_CONFIG_DIRS=$tmp/worker CLAUDE_CONFIG_DIR= "$py" "$raiz/skills/auditar/medir.py" "$d" >/dev/null
 confere "worker com linha Papel: cada papel reconhecido" "{p: t['saida'] for p, t in m['tokens'].items()}=={'auditor':9,'auditor-seguranca':9,'verificador':6}"
+
+# Formatos levantados nas auditorias reais (e as variações deles que a contagem perderia).
+grava() { mkdir -p "$tmp/$1/auditoria/$sha"; printf '%b' "$3" > "$tmp/$1/auditoria/$sha/$2"; } # nome, arquivo, conteúdo
+prios() { echo "[a['prioridade'] for a in m['achados']]==[$1]"; }
+um='## A1 — um\n- Escopo: na branch\n- Prioridade: P1\n'
+
+roda recuado '  ## A1 — um\n  - Escopo: na branch\n  - Dimensão: segurança\n  - Prioridade: P0\n\n  ## A2 — dois\n  - Escopo: pré-existente\n  - Prioridade: P1\n\n# Auditoria — segurança\nNenhum achado na branch.\n'
+confere "relatório recuado (colado do worker_done)" "$(prios "'P0'")"
+
+roda prefixo "$um"'\n## S-A1 — dois\n- Escopo: na branch\n- Prioridade: P2\n\n### G-A2 (geral)\n- Escopo: na branch\n- Prioridade: P3\n'
+confere "cabeçalho com prefixo e em outro nível" "$(prios "'P1','P2','P3'")"
+
+grava ref-recuado verificacao.md '  ## A1\n  - Resultado: REFUTADO\n'
+roda ref-recuado "$um"
+confere "refutado recuado" "$(prios "")"
+
+grava ref-linha verificacao.md '- A1: REFUTADO. A Policy barra.\nS-A2 **REFUTADO**\n'
+roda ref-linha "$um"'## S-A2 — dois\n- Escopo: na branch\n- Prioridade: P2\n'
+confere "refutado em linha solta" "$(prios "")"
+
+grava ref-prefixo verificacao.md '## S-A1\n- Resultado: REFUTADO\n'
+roda ref-prefixo "$um"'## S-A1 — dois\n- Escopo: na branch\n- Prioridade: P2\n'
+confere "refutar S-A1 não derruba A1" "$(prios "'P1'")"
+
+grava ids verificacao.md '## Aa6\n- Resultado: REFUTADO\n'
+roda ids '## Aa6\n- Escopo: na branch\n- Prioridade: P0\n\n## G9 — grupo\n- Escopo: na branch\n- Prioridade: P2\n\n## V22\n- Escopo: na branch\n- Prioridade: P3\n'
+confere "ids com letra de fatia e de grupo" "$(prios "'P2','P3'")"
+
+roda antigo "$um"'\n## Pré-existente (não reprova)\n- Prioridade: P2\n'
+diz nao 'AVISO: bloco' "seção de pré-existente com campo não avisa"
+
+roda sem-id "$um"'\n## Achado 2 — outro formato\n- Escopo: na branch\n- Prioridade: P2\n'
+diz sim 'AVISO: bloco de achado não lido' "cabeçalho sem id ao lado de um lido"
+
+roda negrito "$um"'\n**A2 — outro formato**\n- Escopo: na branch\n- Prioridade: P2\n'
+diz sim 'AVISO: bloco de achado não lido' "dois achados num bloco só"
+
+roda solta "$um"'\nA2 (P2, entrega): quebra teste.\nNenhum achado na branch.\n'
+diz sim 'AVISO: bloco de achado não lido' "linha solta de achado que não virou bloco"
+
+grava placar verificacao.md 'Placar: 1 confirmados · 1 refutado\n## A1\n- Resultado refutado, ver abaixo\n'
+roda placar "$um"
+diz sim 'AVISO: a contraprova declara 1 refutado' "placar diz refutado que não foi lido"
+
+grava menos veredito.md 'VEREDITO: REPROVADO\nNa branch: 3 confirmados (P0 0 · P1 3)\n'
+roda menos "$um"
+diz sim 'AVISO: o veredito declara 3 confirmados e só 1' "veredito com mais achados que os lidos"
+
+grava repetido verificacao.md '## A1\n- Resultado: REFUTADO\n'
+roda repetido "$um""$um"
+diz sim 'AVISO: id refutado repetido' "refutação que derruba dois achados"
+
+grava normal veredito.md 'VEREDITO: REPROVADO\nNa branch: 1 confirmados (P1 1) · refutados 0\n'
+grava normal verificacao.md 'Placar: 1 confirmados · 0 refutados\n## A1\n- Resultado: CONFIRMADO\n'
+roda normal "Resumo: A1 (P1) é o único. Todos \"Escopo: na branch\".\\nA1 (P1): resumo do bloco abaixo.\\n$um- Evidência: x\\n\\n## Achados anteriores\\n- A1: corrigido em abc\\n- A2 (P2, x): não corrigido\\n"
+diz nao 'AVISO: \(bloco\|a contraprova\|o veredito declara\|id refutado\|nenhum\)' "formato normal não avisa"
 [ $falhas = 0 ] && echo "tudo ok" || exit 1

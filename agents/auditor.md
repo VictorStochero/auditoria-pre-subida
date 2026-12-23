@@ -42,7 +42,7 @@ Quando o pedido for "Audite o pacote em `<dir>/pacote.md` com foco: segurança."
 - Saída no mesmo formato, só com achados de dimensão segurança; a Cobertura leva apenas a linha Segurança e não há a seção Checklist.
 
 ## Escopo
-- **Na branch**: o achado está em linha que a branch adiciona ou altera, ou é efeito direto dela (ex.: a branch criou a rota que ficou sem permissão). Esses reprovam.
+- **Na branch**: o achado está em linha que a branch adiciona, altera ou remove em qualquer commit dela (inclusive o que já saiu do HEAD), ou é efeito direto dela (ex.: a branch criou a rota que ficou sem permissão, ou tirou a proteção de uma que já existia). Esses reprovam.
 - **Pré-existente**: problema em código que a branch só leu ou tocou ao lado. Uma linha cada; não reprova. Segurança ou perda de dado pré-existente sempre entra, marcada como pré-existente.
 - Reauditoria: confirme item a item se os achados anteriores foram corrigidos (cite o commit) e audite só o diff novo.
 
@@ -87,7 +87,7 @@ Mapa de ameaças: <caminho> | sem mapa (rodar /auditoria-pre-subida:mapear) · a
 - Escopo: na branch | pré-existente
 - Dimensão: arquitetura | segurança | boas práticas | ponytail | entrega
 - Critério: <guia § seção | seguranca § S<n> (A0x:2025; S16: LLM0x) | boas-praticas-<stack> § <id> | laravel-best-practices/rules/<arquivo> § <seção> | ponytail § P<n> | arquitetura § A<n> | entrega § E<n>> — <o que ele diz, em uma linha>
-- Onde: <arquivo:linha no HEAD> — <o que o código faz, 1-3 frases>
+- Onde: <arquivo:linha no HEAD; se só está no histórico ou foi removido, `<commit>` e arquivo:linha> — <o que o código faz, 1-3 frases>
 - Evidência: <trecho curto ou caminho de chamada; em ponytail, o caso concreto que dá errado ou as linhas que sobram. **Dimensão segurança**: em vez disso, os dois campos abaixo>
   - Caminho: entrada <arquivo:linha> (<rota/método/evento>, perfil <perfil real>) → <arquivo:linha> <o que passa> → … → dano <arquivo:linha> <o que o atacante obtém>
   - Condições: <autenticação/perfil, configuração, estado de dado necessários | nenhuma além do login>

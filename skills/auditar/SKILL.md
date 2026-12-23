@@ -64,14 +64,21 @@ Grave em `$D`:
   - Regra que só existe no HEAD (a branch a criou) não entra em `regras-base/`: o pacote registra "criada na branch" e ela passa pelo `entrega § E6`.
 - Para a dimensão Entrega, o `pacote.md` leva também (da sessão principal; o auditor não abre navegador nem roda teste): o **pedido original/issue e o critério de pronto**; se a tarefa é **refatoração sem pedido de mudança**; as **telas tocadas com a evidência de navegador** (perfil usado, antes × depois, ação exercitada); as **integrações externas tocadas com a evidência do teste real**; os **comandos da etapa 2 que rodaram**, por arquivo ou tipo de arquivo, com o resultado de cada um. Registre "não se aplica" (sem tela ou integração tocada, tarefa que não é refatoração) ou "sem evidência" (tocou e não há prova) — o auditor trata só o segundo como achado.
 - Os scanners da etapa 2: caminho do `$D/scanners.md` e dos JSON que existirem (`gitleaks.json`, `trufflehog.json`, `deps-*.json`, `semgrep.json`).
-- Reauditoria (a branch já tem rodada `REPROVADO` **e** o auditor já concluiu em algum commit dela): a base do delta é o commit mais recente de `git rev-list $mb..HEAD` com `auditoria/<sha>/achados.md` e `veredito.md` desta branch (commit herdado de outra branch não conta), não o último reprovado — rodada sem auditor concluído não serve de base. Sem nenhum, é primeira auditoria: diff inteiro, na ordem das etapas, sem paralelo. Na reauditoria, acrescente ao pacote os achados desse commit e o `git diff <sha auditado>..HEAD`. O auditor confere as correções e audita só o delta. O pacote da reauditoria registra também o que o escritor relatou de processo (divergências, hook contornado, regra quebrada) e as decisões do dono já tomadas, para o auditor conferir o resíduo no diff.
+- Reauditoria (a branch já tem rodada `REPROVADO`): a base do delta é o commit mais recente de `git rev-list $mb..HEAD` com **rodada completa** desta branch, não o último reprovado. Rodada completa = `veredito.md` com a linha `Auditores: principal e segurança concluídos` (etapa 7), mais `achados.md` e `achados-seguranca.md`. **Não serve de base**:
+  - commit sem `veredito.md`;
+  - veredito de outra branch (commit herdado) ou contra outra `base:` — o trecho entre as duas bases nunca foi auditado;
+  - veredito sem aquela linha: rodada anterior à 1.8.0 (o auditor de segurança podia não ter rodado, ou só em parte das fatias), queda na validação, diff vazio, auditor que falhou ou fatia sem resposta;
+  - `achados.md` ou `achados-seguranca.md` ausente;
+  - commit fora de `git rev-list $mb..HEAD` (rebase, amend, squash).
+
+  Sem base válida, é primeira auditoria: diff inteiro, na ordem das etapas, sem paralelo. Na reauditoria, acrescente ao pacote os achados desse commit e o `git diff <sha auditado>..HEAD`. O auditor confere as correções e audita só o delta. O pacote da reauditoria registra também o que o escritor relatou de processo (divergências, hook contornado, regra quebrada) e as decisões do dono já tomadas, para o auditor conferir o resíduo no diff.
 
 Diff grande (mais de ~40 arquivos ou ~3.000 linhas): divida por domínio/pasta em até 4 fatias, um `pacote-<fatia>.md` cada, e um auditor por fatia em paralelo.
 
 ## 4. Auditor
 Toda auditoria é de **alto risco**: auditores Opus com esforço `high` (worker com `--effort high`), auditor de segurança e contraprova de todo achado (etapa 5).
 
-Despache o subagente `auditoria-pre-subida:auditor` (Opus, só leitura) com o pedido: "Audite o pacote em `<D>/pacote.md`." Grave a resposta em `$D/achados.md` (fatias: concatene) como veio, sem resumir nem reformatar: o `medir.py` lê os blocos `## A<k>`, que ficam inteiros também ao juntar listas. `achados.md` marca que o auditor concluiu: só o grave com a resposta de todos os auditores da rodada (fatias e segurança); sem auditor, não o crie.
+Despache o subagente `auditoria-pre-subida:auditor` (Opus, só leitura) com o pedido: "Audite o pacote em `<D>/pacote.md`." Grave a resposta em `$D/achados.md` (fatias: concatene) como veio, sem resumir nem reformatar: o `medir.py` lê os blocos `## A<k>`, que ficam inteiros também ao juntar listas. `achados.md` e `achados-seguranca.md` marcam que os auditores concluíram: só os grave com a resposta de todos os da rodada (todas as fatias; as de segurança concatenadas no segundo, mesmo que digam "Nenhum achado"); sem auditor, não os crie.
 Se o ambiente impuser outro despachante para revisão (ex.: worker do Orca), use-o com o mesmo agente (`claude --agent auditoria-pre-subida:auditor`; na contraprova, `auditoria-pre-subida:verificador`) e o mesmo pedido, com o spec **começando** pela linha `Papel: auditor` (principal e de segurança) ou `Papel: verificador` — sem ela o despachante pode barrar o worker. Vale para o auditor, o auditor de segurança abaixo e o verificador.
 
 **Auditor de segurança (sempre).** Em toda auditoria e reauditoria, despache **em paralelo** ao auditor principal uma segunda instância de `auditoria-pre-subida:auditor` com "Audite o pacote em `<D>/pacote.md` com foco: segurança." e grave a resposta em `$D/achados-seguranca.md`. Junte as duas listas em `achados.md`: mesmo Onde + mesmo critério = um achado só (fica o de caminho completo), numeração A<k> contínua. Com fatias, um auditor de segurança em cada fatia.
@@ -90,6 +97,7 @@ Grave `$D/veredito.md` — **a primeira linha é lida pelo hook**:
 VEREDITO: APROVADO | REPROVADO
 Branch: <branch> · HEAD: <sha completo> · base: <base> @ <merge-base curto> · <data>
 Nível: alto risco
+Auditores: principal e segurança concluídos · <n> fatia(s) | incompletos (<qual faltou>) | nenhum (validação ou diff vazio)
 Validação da stack: ok | falhou (<comando>)
 Scanners: gitleaks <n|não rodou> · trufflehog <…> · semgrep <…> · dependências <…|não se aplica>
 Na branch: <n> confirmados (P0 <a> · P1 <b> · P2 <c> · P3 <d>) · refutados <r> · inconclusivos <i>
