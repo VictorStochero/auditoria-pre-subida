@@ -110,9 +110,9 @@ def achados(d):
     lista = []
     for bloco in re.split(r"^(?=## )", ler(d / "achados.md"), flags=re.M):
         cab = re.match(r"## (A\d+)\b(.*)", bloco)
-        # "Resultado:" é bloco da contraprova concatenado, não achado
+        # bloco da contraprova concatenado não é achado
         if (not cab or cab.group(1) in refutados or "Escopo: pré-existente" in bloco
-                or re.search(r"^- Resultado:", bloco, re.M)):
+                or re.search(r"^- Resultado: (CONFIRMADO|REFUTADO|INCONCLUSIVO)", bloco, re.M)):
             continue
         # nas auditorias reais os campos também vêm na mesma linha, com "·", ou a prioridade só no título
         campo = lambda nome: (re.search(rf"(?:^- |· ){nome}(?: proposta)?: ([^\n—·]+)", bloco, re.M)
