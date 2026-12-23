@@ -49,7 +49,7 @@ O fluxo:
 5. **Decisões do dono** e inconclusivos viram perguntas interativas.
 6. **Veredito** em `.git/auditoria/<sha>/veredito.md`: qualquer achado confirmado no que a branch toca reprova. Dívida pré-existente é listada e não reprova.
 
-Reprovou: corrija, commite e rode de novo. A reauditoria confere as correções e olha só o que mudou desde o último commit em que o auditor concluiu, em paralelo à validação e aos scanners; se ele ainda não concluiu em nenhum (a rodada caiu na validação), a auditoria é completa. Se a rodada reprovou só por P3 que não é de segurança, e o diff da correção não aciona o gatilho de segurança nem toca migration, pagamento ou dado de produção, não há reauditoria: a sessão confere o diff da correção, roda a validação, gitleaks e TruffleHog e grava o veredito do commit novo. Na 3ª reprovação da mesma branch, o fluxo para e o dono decide entre rever a abordagem e dividir a entrega.
+Reprovou: corrija, commite e rode de novo. A reauditoria confere as correções e olha só o que mudou desde o último commit em que o auditor concluiu, em paralelo à validação e aos scanners; se ele ainda não concluiu em nenhum (a rodada caiu na validação), a auditoria é completa. Se a rodada reprovou só por P3 que não é de segurança, e o diff da correção não aciona o gatilho de segurança nem toca migration, pagamento, dado de produção, as regras da auditoria ou a allowlist de scanner, não há reauditoria: a sessão confere o diff da correção, roda a validação, gitleaks, TruffleHog e, se tocou lockfile, o audit de dependências, e grava o veredito do commit novo. Na 3ª reprovação da mesma branch, o fluxo para e o dono decide entre rever a abordagem e dividir a entrega.
 
 ## O que o hook bloqueia
 

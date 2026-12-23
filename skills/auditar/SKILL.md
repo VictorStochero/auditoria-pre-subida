@@ -76,9 +76,9 @@ Diff grande (mais de ~40 arquivos ou ~3.000 linhas): divida por domínio/pasta e
 Despache o subagente `auditoria-pre-subida:auditor` (Opus, só leitura) com o pedido: "Audite o pacote em `<D>/pacote.md`." Grave a resposta em `$D/achados.md` (fatias: concatene) como veio, sem resumir nem reformatar: o `medir.py` lê os blocos `## A<k>`, que ficam inteiros também ao juntar listas.
 Se o ambiente impuser outro despachante para revisão (ex.: worker do Orca), use-o com o mesmo agente (`claude --agent auditoria-pre-subida:auditor`) e o mesmo pedido; vale também para o auditor de segurança abaixo e para o verificador.
 
-**Auditor de segurança extra (condicional).** A sessão decide pelo diff, sem agente. Há gatilho se:
-- `git diff --name-only $mb..HEAD` tem caminho que casa `grep -Ei 'route|controller|polic|permission|middleware|livewire|filament|upload|webhook|(^|[/_.-])(api|auth|oauth|mcp)'` ou `grep -E 'Api|API|Auth|Mcp|MCP'` — `api`/`auth`/`mcp` em minúsculas só no começo de um trecho do caminho (para `capitulo` ou `rapido` não dispararem), em CamelCase em qualquer ponto (`useAuth`, `PublicApiClient`), ou
-- `git diff $mb..HEAD -G '<regex>' --name-only` lista algo, com `<regex>` = `DB::raw|whereRaw|selectRaw|orderByRaw|havingRaw|cursor\.execute|\.raw\(|shell_exec|proc_open|subprocess|child_process|eval\(|unserialize|pickle\.loads|yaml\.load|\{!!|v-html|dangerouslySetInnerHTML|mark_safe|innerHTML|Storage::|UploadedFile|withoutMiddleware|Gate::|authorize` (regex estendida do git).
+**Auditor de segurança extra (condicional).** A sessão decide pelo diff, sem agente. Os dois testes levam `--no-renames`: arquivo movido conta também pela origem e pelo conteúdo inteiro. Há gatilho se:
+- `git diff --no-renames --name-only $mb..HEAD` tem caminho que casa `grep -Ei 'route|controller|polic|permission|middleware|livewire|filament|upload|webhook|(^|[/_.-])(api|auth|oauth|mcp)'` ou `grep -E 'Api|API|Auth|Mcp|MCP'` — `api`/`auth`/`mcp` em minúsculas só no começo de um trecho do caminho (para `capitulo` ou `rapido` não dispararem), em CamelCase em qualquer ponto (`useAuth`, `PublicApiClient`), ou
+- `git diff --no-renames $mb..HEAD -G '<regex>' --name-only` lista algo, com `<regex>` = `DB::raw|whereRaw|selectRaw|orderByRaw|havingRaw|cursor\.execute|\.raw\(|shell_exec|proc_open|subprocess|child_process|eval\(|unserialize|pickle\.loads|yaml\.load|\{!!|v-html|dangerouslySetInnerHTML|mark_safe|innerHTML|Storage::|UploadedFile|withoutMiddleware|Gate::|authorize` (regex estendida do git).
 
 Com gatilho, despache **em paralelo** ao auditor principal uma segunda instância de `auditoria-pre-subida:auditor` com "Audite o pacote em `<D>/pacote.md` com foco: segurança." e grave a resposta em `$D/achados-seguranca.md`. Junte as duas listas em `achados.md`: mesmo Onde + mesmo critério = um achado só (fica o de caminho completo), numeração A<k> contínua. Com fatias, um auditor de segurança por fatia que tenha gatilho.
 
@@ -116,10 +116,15 @@ Mostre ao usuário uma tabela (achado · prioridade · arquivo:linha · correç�
 **Menos rodadas, não mais auditores.** Cada reauditoria custa uma auditoria. Por isso: (1) junte numa lista só os achados do auditor principal, do de segurança e as decisões do dono, e mande de uma vez ao escritor; (2) só reaudite depois da correção completa, e só o delta; (3) mantenha, por branch, o contador de rodadas e, a cada achado, se o escritor o pegaria sozinho com o guia e os critérios (esse registro mostra se o spec do escritor precisa mudar: `fluxo-orca:delegacao` § `padrao-do-escritor.md`); (4) correção que o worker de retomada não recebe (terminal sem a sessão) é reenviada a um escritor novo, não conta como rodada.
 
 ### Atalho: só P3, sem reauditoria
-Vale quando a rodada reprovou **apenas** por achado P3, com validação ok e nenhum de segurança (`Dimensão: segurança`, critério `seguranca §` ou vindo do auditor de segurança). P0, P1, P2 e qualquer achado de segurança exigem reauditoria.
+Vale quando a rodada reprovou **apenas** por achado P3 (contando os anteriores não corrigidos), com validação ok e nenhum de segurança (`Dimensão: segurança`, critério `seguranca §` ou vindo do auditor de segurança). P0, P1, P2 e qualquer achado de segurança exigem reauditoria.
 1. Corrija e commite.
-2. Confira o `git diff <sha reprovado>..HEAD` contra os achados. Mudou algo além do que eles pedem → reauditoria. Também reaudita, mesmo que os achados peçam, se esse diff acionar o gatilho do auditor de segurança, por caminho ou por conteúdo (os dois testes da etapa 4, com `<sha reprovado>` no lugar de `$mb`), ou tocar migration, pagamento ou dado de produção.
-3. Rode a validação da stack nos arquivos da correção, gitleaks e TruffleHog (etapa 2). Falhou ou achou segredo → sem atalho.
+2. Confira o `git diff --no-renames <sha reprovado>..HEAD` contra os achados. Mudou algo além do que eles pedem → reauditoria. Também reaudita, **mesmo que os achados peçam**, se esse diff (caminhos sempre com `--no-renames`):
+   - acionar o gatilho do auditor de segurança, por caminho ou por conteúdo (os dois testes da etapa 4, com `<sha reprovado>` no lugar de `$mb`);
+   - tocar migration, pagamento ou dado de produção;
+   - tocar as regras da auditoria ou a allowlist de scanner (tudo o que `entrega § E6` lista).
+
+   Na dúvida, reaudita.
+3. Rode a validação da stack nos arquivos da correção, gitleaks, TruffleHog e, se ela tocar lockfile, o audit de dependências (etapa 2). Falhou, achou segredo ou advisory em pacote que a correção mudou → sem atalho.
 4. Grave o `veredito.md` do commit novo, com `VEREDITO: APROVADO`, `Na branch: 0 confirmados`, a linha `Reauditoria: dispensada` e cada achado corrigido. Não grave `achados.md` neste commit: sem auditor, ele não é base, e a rodada seguinte conta o delta do último commit com `achados.md`, o que inclui esta correção.
 
 ## 8. Depois de aprovado
