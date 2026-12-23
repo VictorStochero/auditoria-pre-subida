@@ -19,6 +19,9 @@ Em repositório com o arquivo `.auditoria-pre-subida` na raiz ou numa branch bas
 
 Arquivos da auditoria: `D=$(git rev-parse --path-format=absolute --git-common-dir)/auditoria/<sha do HEAD>/` — fica fora do versionamento e é compartilhada pelos worktrees do repositório.
 
+## Medição (toda auditoria, inclusive a reprovada)
+Ao **começar** cada etapa, grave uma marca: `mkdir -p "$D" && printf '%s\t%s\n' "$(date +%s)" <etapa> >> "$D/tempos.tsv"`. Etapas, nesta ordem: `inicio` (etapa 1), `validacao` (2), `scanners`, `pacote` (3), `auditor` (4), `contraprova` (5), `decisoes` (6, espera pelo dono), `veredito` (7) e `fim`. Etapa pulada não leva marca. Gravado o veredito, marque `fim` e rode `python3 "<diretório base da skill>/medir.py" "$D"` (no Windows, `python` ou `py -3`). Mostre o resumo ao usuário. Sem Python, ou com `AVISO` na saída, **diga ao usuário na conversa** o que não foi medido. A medição nunca reprova. O histórico fica em `<git-common-dir>/auditoria/metricas.tsv`.
+
 ## 1. Base e escopo
 - Base: o argumento da skill; senão `gh pr view --json baseRefName -q .baseRefName` (PR já aberto); senão a base indicada no `CLAUDE.md`/`AGENTS.md` do projeto; senão `git symbolic-ref --short refs/remotes/origin/HEAD`. Na dúvida, pergunte ao usuário.
 - `git fetch origin <base>`; `mb=$(git merge-base origin/<base> HEAD)`.

@@ -86,10 +86,15 @@ Os scanners da etapa 1 usam o que estiver instalado; ausente → o veredito regi
 - **P2**: arquitetura que aumenta o risco.
 - **P3**: organização, nomes, comentários, código morto.
 
+## Medição
+
+Cada auditoria grava o tempo por etapa, os tokens por agente e os achados em `.git/auditoria/<sha>/metricas.json`, com uma linha por commit em `.git/auditoria/metricas.tsv`. Precisa de Python 3; sem ele a auditoria segue e avisa que não mediu. Os tokens vêm dos registros de sessão do Claude Code em `~/.claude` e `~/.claude-*`; outras pastas de conta entram por `MEDIR_CONFIG_DIRS`. Agentes de outra família (ex.: Codex) não são medidos.
+
 ## Desenvolvimento
 
 ```
 bash tests/hook.sh
+bash tests/medir.sh
 ```
 
 ## Licença
