@@ -51,6 +51,10 @@ diz sim 'AVISO: nenhum achado foi lido' "achados.md com conteúdo e nada lido"
 diz sim 'AVISO: veredito não lido' "rodada sem veredito.md"
 diz nao 'tokens não medidos para: auditor' "rodada sem pacote não cobra auditor"
 
+s=$tmp/sem-seguranca/auditoria/$sha; mkdir -p "$s" && touch "$s/pacote.md" && cp "$tmp/repo/auditoria/$sha/tempos.tsv" "$s/"
+roda sem-seguranca 'Nenhum achado na branch.\n'
+diz sim 'tokens não medidos para: auditor-seguranca\.' "com pacote, cobra só o auditor de segurança que faltou"
+
 roda contraprova '## A1 — um\n- Escopo: na branch\n- Resultado: erro 500 na tela\n- Prioridade: P1 — x\n\n## A1\n- Resultado: CONFIRMADO\n- Prioridade: mantida P1\n'
 confere "bloco de contraprova dentro de achados.md não conta em dobro" "len(m['achados'])==1"
 

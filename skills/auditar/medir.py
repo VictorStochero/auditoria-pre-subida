@@ -131,7 +131,7 @@ def main(d):
         "sha": sha,
         "branch": pega(r"^Branch: (.+?) ·"),
         "veredito": pega(r"^VEREDITO: (\w+)"),
-        "nivel": pega(r"^Nível: (alto risco|normal)"),
+        "nivel": pega(r"^Nível: (alto risco|normal)"),  # "normal": vereditos anteriores à 1.8.0
         "fatias": len(list(d.glob("pacote-*.md"))) or 1,
         "segundos_total": fim - inicio if inicio else None,
         "segundos_por_etapa": etapas,
@@ -163,9 +163,9 @@ def main(d):
     for papel, p in dados["tokens"].items():
         print(f"  {papel} ({p['sessoes']}): {p['entrada'] + p['cache_escrita'] + p['saida']} tokens novos, "
               f"{p['cache_leitura']} lidos do cache")
-    # sem pacote não houve auditor (validação falhou, ou correção só de P3)
-    esperados = {"sessao-principal", "auditor"} if any(d.glob("pacote*.md")) else {"sessao-principal"}
-    faltam = esperados - set(dados["tokens"])
+    # sem pacote não houve auditor (a validação falhou)
+    auditores = {"auditor", "auditor-seguranca"} if any(d.glob("pacote*.md")) else set()
+    faltam = ({"sessao-principal"} | auditores) - set(dados["tokens"])
     if faltam:
         print(f"AVISO: tokens não medidos para: {', '.join(sorted(faltam))}.")
     if dados["veredito"] == "?":
