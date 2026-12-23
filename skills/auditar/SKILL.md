@@ -19,7 +19,9 @@ Em repositório com o arquivo `.auditoria-pre-subida` na raiz ou numa branch bas
 
 Arquivos da auditoria: `D=$(git rev-parse --path-format=absolute --git-common-dir)/auditoria/<sha do HEAD>/` — fica fora do versionamento e é compartilhada pelos worktrees do repositório.
 
-## Medição (toda auditoria, inclusive a reprovada)
+## Registro e medição (toda rodada)
+**Toda rodada** — aprovada, reprovada (inclusive na validação), reauditoria ou correção só de P3 — termina com `$D/veredito.md` no formato da etapa 7, a marca `fim` e o `medir.py`, **antes de começar qualquer correção**. Rodada sem veredito some do contador de rodadas e da medição.
+
 Ao **começar** cada etapa, grave uma marca: `mkdir -p "$D" && printf '%s\t%s\n' "$(date +%s)" <etapa> >> "$D/tempos.tsv"`. Etapas, nesta ordem: `inicio` (etapa 1), `validacao` (2), `scanners`, `pacote` (3), `auditor` (4), `contraprova` (5), `decisoes` (6, espera pelo dono), `veredito` (7) e `fim`. Etapa pulada não leva marca. Gravado o veredito, marque `fim` e rode `python3 "<diretório base da skill>/medir.py" "$D"` (no Windows, `python` ou `py -3`). Mostre o resumo ao usuário. Sem Python, ou com `AVISO` na saída, **diga ao usuário na conversa** o que não foi medido. A medição nunca reprova. O histórico fica em `<git-common-dir>/auditoria/metricas.tsv`.
 
 ## 1. Base e escopo
@@ -29,6 +31,8 @@ Ao **começar** cada etapa, grave uma marca: `mkdir -p "$D" && printf '%s\t%s\n'
 - Diff vazio: nada a auditar; grave o veredito APROVADO com "diff vazio" e siga.
 
 ## 2. Validação da stack (pré-condição, sem agente)
+**Reauditoria: em paralelo.** Com rodada anterior reprovada (etapa 3, Reauditoria), monte o pacote, despache o auditor do delta e, enquanto ele roda, faça esta etapa e os scanners. O pacote lista os comandos que vão rodar, por arquivo, e diz que resultados e scanners correm em paralelo. Falha na validação reprova do mesmo jeito (os achados do delta entram no mesmo veredito). Achado de scanner ainda não descartado: antes do veredito, mande `scanners.md` e os JSON ao auditor (o mesmo, ou um novo). Marcas: `pacote`, `auditor` no despacho, `validacao`, `scanners` e `auditor` de novo ao passar a esperar por ele. A primeira auditoria segue a ordem das etapas.
+
 Rode nos arquivos tocados (`git diff --name-only $mb..HEAD`) o que o projeto tiver configurado; o `CLAUDE.md`/`AGENTS.md` do projeto e as skills da stack mandam sobre esta lista:
 - PHP/Laravel: `vendor/bin/pint --test <arquivos>`, `php -l`, PHPStan/Larastan se houver `phpstan.neon*`, testes dos arquivos tocados (`php artisan test --compact <arquivos de teste>`), `php artisan route:list --except-vendor` se tocou rotas.
 - Python: `ruff check`/`ruff format --check`, `mypy`/`pyright` se configurado, `pytest` dos testes tocados.
@@ -37,7 +41,7 @@ Rode nos arquivos tocados (`git diff --name-only $mb..HEAD`) o que o projeto tiv
 Falhou → `VEREDITO: REPROVADO` com a saída, sem gastar auditor. Se o ambiente tiver fila ou wrapper de testes próprio, use-o.
 
 ### Scanners
-Depois da validação da stack, rode e grave a saída em `$D`. Ferramenta ausente **não reprova**: registre "não rodou: <ferramenta> não instalada" e siga. Código de saída 1 do gitleaks e 183 do TruffleHog (com `--fail`) só significam "achou"; leia o JSON.
+Depois da validação da stack, rode e grave a saída em `$D`. Ferramenta ausente ou que falhou **não reprova**: registre "não rodou: <ferramenta> <motivo>", siga e **avise o usuário na conversa** (qual não rodou e o que ficou sem conferir); constar no veredito e no PR não basta. Código de saída 1 do gitleaks e 183 do TruffleHog (com `--fail`) só significam "achou"; leia o JSON.
 - **Segredos commit a commit** em `$mb..HEAD` — pega o segredo que entrou e saiu dentro da branch, que o `diff.patch` final não mostra:
   - `gitleaks git --log-opts="$mb..HEAD" --redact --no-banner --report-format json --report-path "$D/gitleaks.json" .`
   - `trufflehog git file://. --since-commit "$mb" --branch HEAD --json --no-update > "$D/trufflehog.json"` (verificação ligada: consulta a API do provedor da chave). Sem `--branch HEAD` ele varre todas as branches locais e traz segredo de outra branch como se fosse desta.
@@ -69,7 +73,7 @@ Diff grande (mais de ~40 arquivos ou ~3.000 linhas): divida por domínio/pasta e
 - **Normal**: o resto. Um auditor só, com esforço `medium` (worker com `--effort medium`; subagente com `effort: "medium"`), sem auditor de segurança extra; contraprova só para achado P0/P1. Achado P2/P3 a sessão confere lendo o `Onde` citado: o que não fecha no código sai com o motivo no veredito, o resto segue.
 - Na dúvida, alto risco. O auditor continua Opus nos dois níveis.
 
-Despache o subagente `auditoria-pre-subida:auditor` (Opus, só leitura) com o pedido: "Audite o pacote em `<D>/pacote.md`." Grave a resposta em `$D/achados.md` (fatias: concatene).
+Despache o subagente `auditoria-pre-subida:auditor` (Opus, só leitura) com o pedido: "Audite o pacote em `<D>/pacote.md`." Grave a resposta em `$D/achados.md` (fatias: concatene) como veio, sem resumir nem reformatar: o `medir.py` lê os blocos `## A<k>`, que ficam inteiros também ao juntar listas.
 Se o ambiente impuser outro despachante para revisão (ex.: worker do Orca), use-o com o mesmo agente (`claude --agent auditoria-pre-subida:auditor`) e o mesmo pedido; vale também para o auditor de segurança abaixo e para o verificador.
 
 **Auditor de segurança extra (condicional).** A sessão decide pelo diff, sem agente. Há gatilho se:
@@ -96,6 +100,7 @@ Validação da stack: ok | falhou (<comando>)
 Scanners: gitleaks <n|não rodou> · trufflehog <…> · semgrep <…> · dependências <…|não se aplica>
 Na branch: <n> confirmados (P0 <a> · P1 <b> · P2 <c> · P3 <d>) · refutados <r> · inconclusivos <i>
 Exceções decididas pelo dono: <lista ou "nenhuma">
+Reauditoria: dispensada (só P3) · corrige <sha reprovado> · delta conferido pela sessão (<resumo do diff --stat>)   ← só no atalho abaixo
 
 <os achados confirmados, no formato do auditor, com a prioridade final>
 
@@ -104,11 +109,20 @@ Exceções decididas pelo dono: <lista ou "nenhuma">
 ```
 APROVADO só com: validação ok **e** zero achado confirmado na branch fora das exceções decididas pelo dono.
 
-Mostre ao usuário uma tabela (achado · prioridade · arquivo:linha · correção em uma linha) e o veredito. Reprovado: corrigir na branch, commitar e rodar esta skill de novo (reauditoria do delta).
+Mostre ao usuário uma tabela (achado · prioridade · arquivo:linha · correção em uma linha) e o veredito. Reprovado: corrigir na branch, commitar e rodar esta skill de novo (reauditoria do delta), salvo o atalho de P3.
+
+**3ª reprovação da mesma branch** (conte os `veredito.md` REPROVADO dela em `<git-common-dir>/auditoria/*/`): pare. Antes de nova correção, leve ao usuário (AskUserQuestion): rever a abordagem ou dividir a entrega.
 
 **Menos rodadas, não mais auditores.** Cada reauditoria custa uma auditoria. Por isso: (1) junte numa lista só os achados do auditor principal, do de segurança e as decisões do dono, e mande de uma vez ao escritor; (2) só reaudite depois da correção completa, e só o delta; (3) mantenha, por branch, o contador de rodadas e, a cada achado, se o escritor o pegaria sozinho com o guia e os critérios (esse registro mostra se o spec do escritor precisa mudar: `fluxo-orca:delegacao` § `padrao-do-escritor.md`); (4) correção que o worker de retomada não recebe (terminal sem a sessão) é reenviada a um escritor novo, não conta como rodada.
 
+### Atalho: só P3, sem reauditoria
+Vale quando a rodada reprovou **apenas** por achado P3, com validação ok e nenhum de segurança (`Dimensão: segurança`, critério `seguranca §` ou vindo do auditor de segurança). P0, P1, P2 e qualquer achado de segurança exigem reauditoria.
+1. Corrija e commite.
+2. Confira o `git diff <sha reprovado>..HEAD` contra os achados. Mudou algo além do que eles pedem → reauditoria.
+3. Rode a validação da stack nos arquivos da correção, gitleaks e TruffleHog (etapa 2). Falhou ou achou segredo → sem atalho.
+4. Grave o `veredito.md` do commit novo, com `VEREDITO: APROVADO`, `Na branch: 0 confirmados`, a linha `Reauditoria: dispensada` e cada achado corrigido.
+
 ## 8. Depois de aprovado
-- Ao abrir o PR, inclua no corpo a linha `auditoria-pre-subida: APROVADO <sha completo>` e o resumo do veredito: quem mesclar em outra máquina passa pelo hook por esse marcador.
+- Ao abrir o PR, inclua no corpo a linha `auditoria-pre-subida: APROVADO <sha completo>` e o resumo do veredito (com os scanners que não rodaram): quem mesclar em outra máquina passa pelo hook por esse marcador.
 - PR já aberto e commit novo aprovado: o marcador vai num comentário (`gh pr comment`) — é ação remota, peça confirmação ao usuário antes.
 - Merge local na base e push: o hook aceita o commit de merge cujo segundo pai foi aprovado e cujo primeiro pai já está no remoto (ou passa pela mesma regra).

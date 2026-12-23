@@ -109,11 +109,15 @@ def achados(d):
         r"^## (A\d+)\b(?:(?!^## ).)*?Resultado:\s*REFUTADO", ler(d / "verificacao.md"), re.M | re.S)}
     lista = []
     for bloco in re.split(r"^(?=## )", ler(d / "achados.md"), flags=re.M):
-        cab = re.match(r"## (A\d+)\b", bloco)
-        if not cab or cab.group(1) in refutados or "Escopo: na branch" not in bloco:
+        cab = re.match(r"## (A\d+)\b(.*)", bloco)
+        if not cab or cab.group(1) in refutados or "Escopo: pré-existente" in bloco:
             continue
-        campo = lambda nome: (re.search(rf"^- {nome}: ([^\n—]+)", bloco, re.M) or [None, "?"])[1].strip()
-        lista.append({"prioridade": campo("Prioridade"), "dimensao": campo("Dimensão"), "criterio": campo("Critério")})
+        # nas auditorias reais os campos também vêm na mesma linha, com "·", ou a prioridade só no título
+        campo = lambda nome: (re.search(rf"(?:^- |· ){nome}(?: proposta)?: ([^\n—·]+)", bloco, re.M)
+                              or [None, "?"])[1].strip()
+        prio = re.search(r"\bP[0-3]\b", campo("Prioridade")) or re.search(r"\bP[0-3]\b", cab.group(2))
+        lista.append({"prioridade": prio[0] if prio else "?", "dimensao": campo("Dimensão"),
+                      "criterio": campo("Critério")})
     return lista
 
 
@@ -157,9 +161,18 @@ def main(d):
     for papel, p in dados["tokens"].items():
         print(f"  {papel} ({p['sessoes']}): {p['entrada'] + p['cache_escrita'] + p['saida']} tokens novos, "
               f"{p['cache_leitura']} lidos do cache")
-    faltam = {"sessao-principal", "auditor"} - set(dados["tokens"])
+    # sem pacote não houve auditor (validação falhou, ou correção só de P3)
+    esperados = {"sessao-principal", "auditor"} if any(d.glob("pacote*.md")) else {"sessao-principal"}
+    faltam = esperados - set(dados["tokens"])
     if faltam:
         print(f"AVISO: tokens não medidos para: {', '.join(sorted(faltam))}.")
+    if dados["veredito"] == "?":
+        print("AVISO: veredito não lido (veredito.md ausente ou sem a linha `VEREDITO:`).")
+    texto = ler(d / "achados.md")
+    if texto.strip() and not re.search(r"^(## A\d+\b|Nenhum achado|Resumo: (0|[Nn]enhum) achados?)", texto, re.M):
+        print("AVISO: nenhum achado foi lido de achados.md (fora do formato `## A<k>`); a contagem não vale.")
+    if any(a["prioridade"] == "?" for a in dados["achados"]):
+        print("AVISO: há achado sem prioridade lida; a contagem por prioridade não vale.")
 
 
 if __name__ == "__main__":

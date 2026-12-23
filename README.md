@@ -35,7 +35,7 @@ Com a branch commitada:
 ```
 
 O fluxo:
-1. **Validação da stack** nos arquivos tocados (formatador, linter, análise estática, testes). Se falhar, reprova sem gastar o auditor. Em seguida, os **scanners** (ver [Ferramentas opcionais](#ferramentas-opcionais)): gitleaks e TruffleHog commit a commit em `merge-base..HEAD` (pegam o segredo que entrou e saiu dentro da branch), audit de dependências se o diff tocou lockfile e Semgrep só no achado novo. Ferramenta ausente não reprova: o veredito registra "não rodou". Achado de scanner não reprova sozinho: o auditor o transforma em achado ou o descarta com motivo.
+1. **Validação da stack** nos arquivos tocados (formatador, linter, análise estática, testes). Se falhar, reprova sem gastar o auditor. Em seguida, os **scanners** (ver [Ferramentas opcionais](#ferramentas-opcionais)): gitleaks e TruffleHog commit a commit em `merge-base..HEAD` (pegam o segredo que entrou e saiu dentro da branch), audit de dependências se o diff tocou lockfile e Semgrep só no achado novo. Ferramenta ausente não reprova: o veredito registra "não rodou" e o usuário é avisado na conversa. Achado de scanner não reprova sozinho: o auditor o transforma em achado ou o descarta com motivo.
 2. **Regras da base e mapa de ameaças**: o pacote leva as regras do projeto (guia de arquitetura, checklist, mapa de ameaças, `CLAUDE.md`/`AGENTS.md`, skills do projeto) **na versão do merge-base**; a branch não escreve as regras pelas quais é auditada. Mudar essas regras vira achado (`entrega § E6`), decisão do dono. O **mapa de ameaças** (`<pasta do guia>/ameacas.md`, gerado por `/auditoria-pre-subida:mapear`) lista perfis, isolamento de dados, entradas, dados sensíveis, integrações e controles; o auditor usa os perfis como o "quem" do caminho de exploração.
 3. **Auditor** (Opus, só leitura; com mudança em rota, autorização, upload, SQL cru e afins, um **auditor de segurança** extra roda em paralelo, percorrendo S1–S19 em cada entrada alterada): confere o diff em cinco dimensões, cada uma com critérios numerados que vêm no plugin (`skills/auditar/criterios/`) e não dependem de outra instalação. **Nível por risco**: alto risco (gatilho de segurança, migration, pagamento, dado de produção, diff grande) → auditor `high` + auditor de segurança + contraprova de todo achado; normal → um auditor `medium`, contraprova só de P0/P1.
    - **Arquitetura** (`arquitetura.md`): o guia do projeto manda (`wiki/`, `docs/` ou `doc/` + `arquitetura`/`architecture`, com o checklist dele item a item); sem guia, valem 18 padrões recorrentes (teste de autorização com administrador, regra duplicada, migration com dado, regra em Observer, tela que grava direto, id público sem trava…).
@@ -49,7 +49,7 @@ O fluxo:
 5. **Decisões do dono** e inconclusivos viram perguntas interativas.
 6. **Veredito** em `.git/auditoria/<sha>/veredito.md`: qualquer achado confirmado no que a branch toca reprova. Dívida pré-existente é listada e não reprova.
 
-Reprovou: corrija, commite e rode de novo. A reauditoria confere as correções e olha só o que mudou.
+Reprovou: corrija, commite e rode de novo. A reauditoria confere as correções e olha só o que mudou, em paralelo à validação e aos scanners. Se a rodada reprovou só por P3 que não é de segurança, não há reauditoria: a sessão confere o diff da correção, roda a validação, gitleaks e TruffleHog e grava o veredito do commit novo. Na 3ª reprovação da mesma branch, o fluxo para e o dono decide entre rever a abordagem e dividir a entrega.
 
 ## O que o hook bloqueia
 
@@ -88,7 +88,7 @@ Os scanners da etapa 1 usam o que estiver instalado; ausente → o veredito regi
 
 ## Medição
 
-Cada auditoria grava o tempo por etapa, os tokens por agente e os achados em `.git/auditoria/<sha>/metricas.json`, com uma linha por commit em `.git/auditoria/metricas.tsv`. Precisa de Python 3; sem ele a auditoria segue e avisa que não mediu. Os tokens vêm dos registros de sessão do Claude Code em `~/.claude` e `~/.claude-*`; outras pastas de conta entram por `MEDIR_CONFIG_DIRS`. Agentes de outra família (ex.: Codex) não são medidos.
+Cada rodada, aprovada ou não, grava o veredito e o tempo por etapa, os tokens por agente e os achados em `.git/auditoria/<sha>/metricas.json`, com uma linha por commit em `.git/auditoria/metricas.tsv`. Precisa de Python 3; sem ele a auditoria segue e avisa que não mediu. O `medir.py` também avisa quando falta o veredito ou o `achados.md` está fora do formato e nada foi contado. Os tokens vêm dos registros de sessão do Claude Code em `~/.claude` e `~/.claude-*`; outras pastas de conta entram por `MEDIR_CONFIG_DIRS`. Agentes de outra família (ex.: Codex) não são medidos.
 
 ## Desenvolvimento
 

@@ -34,4 +34,23 @@ confere "sessão principal sem repetir mensagem" "m['tokens']['sessao-principal'
 confere "auditor separado" "m['tokens']['auditor']['saida']==20"
 confere "refutado fora da conta" "[a['prioridade'] for a in m['achados']]==['P1']"
 confere "rodada e nível" "m['rodada']==1 and m['nivel']=='normal'"
+
+# Variações reais de achados.md e rodada sem veredito.
+roda() { # nome, conteúdo de achados.md → $d e $saida
+    d=$tmp/$1/auditoria/$sha; mkdir -p "$d"; printf '%b' "$2" > "$d/achados.md"
+    saida=$(HOME=$tmp/casa MEDIR_CONFIG_DIRS=$tmp/conta CLAUDE_CONFIG_DIR= "$py" "$raiz/skills/auditar/medir.py" "$d")
+}
+diz() { if printf '%s' "$saida" | grep -q "$2"; then r=sim; else r=nao; fi; if [ $r = "$1" ]; then echo "ok   $3"; else echo "FALHA $3"; falhas=$((falhas + 1)); fi; }
+
+roda variacoes '## A1 P1 entrega — Decisão do dono: sim\n\n## A2 — dois\n- Escopo: na branch · Dimensão: ponytail · Critério: x\n- Prioridade: P2.\n\n## A3 — três\n- Dimensão: arquitetura · Prioridade proposta: P3 (y)\n\n## A4 — antigo\n- Escopo: pré-existente\n- Prioridade: P0\n'
+confere "prioridade no título, campos na mesma linha e ponto final" "[a['prioridade'] for a in m['achados']]==['P1','P2','P3'] and m['achados'][1]['dimensao']=='ponytail'"
+diz nao 'nenhum achado foi lido' "formato lido não avisa"
+
+roda solto 'A1 (P2, entrega): quebra teste.\n'
+diz sim 'AVISO: nenhum achado foi lido' "achados.md com conteúdo e nada lido"
+diz sim 'AVISO: veredito não lido' "rodada sem veredito.md"
+diz nao 'tokens não medidos para: auditor' "rodada sem pacote não cobra auditor"
+
+roda limpa '# Auditoria\nResumo: 0 achados na branch.\n\nNenhum achado na branch.\n'
+diz nao 'nenhum achado foi lido' "auditoria sem achado não avisa"
 [ $falhas = 0 ] && echo "tudo ok" || exit 1

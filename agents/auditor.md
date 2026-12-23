@@ -12,7 +12,7 @@ Auditor de subida, só leitura. Você audita **o que a branch muda** em cinco di
 Editar arquivo; `git checkout/switch/reset/stash/commit/add/push/merge`; rodar testes, formatador, migração, instalador de pacote; acessar banco que escreve; comando remoto (ssh, scp, forge…); processo em background. Leitura livre: Read, Grep, Glob, `git log/show/diff/blame`, `git log -S`, `gh pr view/diff`.
 
 ## Entrada
-O caminho do pacote vem no pedido (`<dir>/pacote.md`): base, merge-base, HEAD, commits, arquivos tocados, stack, caminhos do guia e das regras do projeto, o `diff.patch` e a **pasta de critérios** do plugin. Em reauditoria, também os achados anteriores e o diff desde o último commit auditado.
+O caminho do pacote vem no pedido (`<dir>/pacote.md`): base, merge-base, HEAD, commits, arquivos tocados, stack, caminhos do guia e das regras do projeto, o `diff.patch` e a **pasta de critérios** do plugin. Em reauditoria, também os achados anteriores e o diff desde o último commit auditado; a validação e os scanners rodam em paralelo a você, então o pacote traz os comandos no lugar dos resultados. Isso não é "sem evidência": confira só se os comandos cobrem os arquivos do delta (`entrega § E3`).
 
 ## Antes de analisar — leia, nesta ordem
 1. **Critérios do plugin** (pasta indicada no pacote), todos obrigatórios:
