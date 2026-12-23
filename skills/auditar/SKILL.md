@@ -28,7 +28,8 @@ Ao **começar** cada etapa, grave uma marca: `mkdir -p "$D" && printf '%s\t%s\n'
 - Base: o argumento da skill; senão `gh pr view --json baseRefName -q .baseRefName` (PR já aberto); senão a base indicada no `CLAUDE.md`/`AGENTS.md` do projeto; senão `git symbolic-ref --short refs/remotes/origin/HEAD`. Na dúvida, pergunte ao usuário.
 - `git fetch origin <base>`; `mb=$(git merge-base origin/<base> HEAD)`.
 - Árvore suja (`git status --porcelain` com alteração rastreada): pare e peça commit — a auditoria vale para um commit, não para a árvore.
-- Diff vazio: nada a auditar; grave o veredito APROVADO com "diff vazio" e siga.
+- Diff vazio e `git rev-list $mb..HEAD` vazio: nada a auditar; grave o veredito APROVADO com "diff vazio" e siga.
+- Diff vazio **com commits** na branch: antes de aprovar, rode o gitleaks e o TruffleHog da etapa 2 (§ Scanners) — o segredo commitado e revertido continua no histórico. Sem achado, grave o APROVADO "diff vazio" com o resultado deles na linha `Scanners:`; com achado, siga o fluxo normal (pacote e auditores, que o julgam).
 
 ## 2. Validação da stack (pré-condição, sem agente)
 **Reauditoria: em paralelo.** Em reauditoria (definida na etapa 3), monte o pacote, despache os auditores do delta (principal e de segurança) e, enquanto rodam, faça esta etapa e os scanners. O pacote lista os comandos que vão rodar, por arquivo, e diz que resultados e scanners correm em paralelo. Falha na validação reprova do mesmo jeito (os achados do delta entram no mesmo veredito). Achado de scanner ainda não descartado: antes do veredito, mande `scanners.md` e os JSON ao auditor (o mesmo, ou um novo). Marcas: `pacote`, `auditor` no despacho, `validacao`, `scanners` e `auditor` de novo ao passar a esperar por ele. A primeira auditoria segue a ordem das etapas.
@@ -71,7 +72,7 @@ Diff grande (mais de ~40 arquivos ou ~3.000 linhas): divida por domínio/pasta e
 Toda auditoria é de **alto risco**: auditores Opus com esforço `high` (worker com `--effort high`), auditor de segurança e contraprova de todo achado (etapa 5).
 
 Despache o subagente `auditoria-pre-subida:auditor` (Opus, só leitura) com o pedido: "Audite o pacote em `<D>/pacote.md`." Grave a resposta em `$D/achados.md` (fatias: concatene) como veio, sem resumir nem reformatar: o `medir.py` lê os blocos `## A<k>`, que ficam inteiros também ao juntar listas. `achados.md` marca que o auditor concluiu: só o grave com a resposta de todos os auditores da rodada (fatias e segurança); sem auditor, não o crie.
-Se o ambiente impuser outro despachante para revisão (ex.: worker do Orca), use-o com o mesmo agente (`claude --agent auditoria-pre-subida:auditor`) e o mesmo pedido; vale também para o auditor de segurança abaixo e para o verificador.
+Se o ambiente impuser outro despachante para revisão (ex.: worker do Orca), use-o com o mesmo agente (`claude --agent auditoria-pre-subida:auditor`; na contraprova, `auditoria-pre-subida:verificador`) e o mesmo pedido, com o spec **começando** pela linha `Papel: auditor` (principal e de segurança) ou `Papel: verificador` — sem ela o despachante pode barrar o worker. Vale para o auditor, o auditor de segurança abaixo e o verificador.
 
 **Auditor de segurança (sempre).** Em toda auditoria e reauditoria, despache **em paralelo** ao auditor principal uma segunda instância de `auditoria-pre-subida:auditor` com "Audite o pacote em `<D>/pacote.md` com foco: segurança." e grave a resposta em `$D/achados-seguranca.md`. Junte as duas listas em `achados.md`: mesmo Onde + mesmo critério = um achado só (fica o de caminho completo), numeração A<k> contínua. Com fatias, um auditor de segurança em cada fatia.
 
@@ -99,7 +100,7 @@ Exceções decididas pelo dono: <lista ou "nenhuma">
 ## Pré-existente (não reprova)
 <lista do auditor>
 ```
-APROVADO só com: validação ok, auditor principal **e** de segurança concluídos (em cada fatia) **e** zero achado confirmado na branch fora das exceções decididas pelo dono. A exceção é o diff vazio, sem o que auditar.
+APROVADO só com: validação ok, auditor principal **e** de segurança concluídos (em cada fatia) **e** zero achado confirmado na branch fora das exceções decididas pelo dono. A exceção é o diff vazio sem achado de scanner (etapa 1), sem o que auditar.
 
 Mostre ao usuário uma tabela (achado · prioridade · arquivo:linha · correção em uma linha) e o veredito. Reprovado: corrigir na branch, commitar e rodar esta skill de novo (etapa 3, Reauditoria), qualquer que seja a prioridade.
 

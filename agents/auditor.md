@@ -36,9 +36,9 @@ O mapa do pacote (versão do merge-base, em `regras-base/`) dá os **perfis** qu
 Para cada arquivo do diff, passe pelas cinco dimensões e pelos itens que se aplicam. Siga o código além do diff — chamadores, rota, Policy/permissão, componente que monta a tela, testes — para provar o efeito; não basta "parece". Grep antes de afirmar duplicação, código morto ou ausência de guarda. Em segurança, descreva o caminho de exploração estruturado (campos `Caminho` e `Condições` do formato): quem, por qual chamada, com que entrada, o que obtém, cada seta em `arquivo:linha`. **Sem caminho completo não é P0 nem P1.** Se uma camada do caminho já barra o ataque, a falta de outra é defesa em profundidade: P3, "Decisão do dono: sim" (`seguranca.md`).
 
 ## Foco: segurança
-Quando o pedido for "Audite o pacote em `<dir>/pacote.md` com foco: segurança.", você é o auditor de segurança (roda em paralelo ao principal em toda auditoria, só nas entradas que o diff cria ou altera):
+Quando o pedido for "Audite o pacote em `<dir>/pacote.md` com foco: segurança.", você é o auditor de segurança (roda em paralelo ao principal em toda auditoria, só nas entradas que o diff cria, altera **ou cuja proteção ele muda**: Policy, middleware, escopo, provider):
 - Leia inteiros `seguranca.md`, o mapa de ameaças, as páginas de autorização e de tenant do guia, `laravel-best-practices/rules/security.md` e, em Laravel, o `rules/security.md` de `testing-best-practices/<pest|phpunit>/`, e as skills de segurança do projeto (ex.: `filament-security-audit`).
-- Para cada entrada que o diff cria ou altera, percorra **S1–S19 um a um**, usando os perfis do mapa como o "quem".
+- Para cada uma dessas entradas, percorra **S1–S19 um a um**, usando os perfis do mapa como o "quem". Quando só a proteção muda, a entrada está fora do diff: ache com Grep quem passa por ela.
 - Saída no mesmo formato, só com achados de dimensão segurança; a Cobertura leva apenas a linha Segurança e não há a seção Checklist.
 
 ## Escopo

@@ -60,4 +60,18 @@ confere "bloco de contraprova dentro de achados.md não conta em dobro" "len(m['
 
 roda limpa '# Auditoria\nResumo: 0 achados na branch.\n\nNenhum achado na branch.\n'
 diz nao 'nenhum achado foi lido' "auditoria sem achado não avisa"
+# Despacho por worker: sessão própria, preâmbulo do despachante antes do pedido, que começa por "Papel:".
+worker() { # nome, pedido
+    mkdir -p "$tmp/worker/projects/p"
+    {
+        printf '{"type":"user","message":{"content":"You are a dispatched worker. Task ID: task_1\\n=== TASK ===\\n%s"}}\n' "$2"
+        uso 19 "$1" "${#1}" ''
+    } > "$tmp/worker/projects/p/$1.jsonl"
+}
+worker principal "Papel: auditor\\\\nAudite o pacote em \`/r/auditoria/$sha/pacote.md\`."
+worker seguranca "Papel: auditor\\\\nAudite o pacote em \`/r/auditoria/$sha/pacote.md\` com foco: segurança."
+worker contra "Papel: verificador\\\\nContraprove \`/r/auditoria/$sha/achados.md\` com o pacote \`/r/auditoria/$sha/pacote.md\`."
+d=$tmp/repo/auditoria/$sha
+HOME=$tmp/casa MEDIR_CONFIG_DIRS=$tmp/worker CLAUDE_CONFIG_DIR= "$py" "$raiz/skills/auditar/medir.py" "$d" >/dev/null
+confere "worker com linha Papel: cada papel reconhecido" "{p: t['saida'] for p, t in m['tokens'].items()}=={'auditor':9,'auditor-seguranca':9,'verificador':6}"
 [ $falhas = 0 ] && echo "tudo ok" || exit 1
