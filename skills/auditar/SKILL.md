@@ -63,7 +63,7 @@ Grave em `$D`:
   - Regra que só existe no HEAD (a branch a criou) não entra em `regras-base/`: o pacote registra "criada na branch" e ela passa pelo `entrega § E6`.
 - Para a dimensão Entrega, o `pacote.md` leva também (da sessão principal; o auditor não abre navegador nem roda teste): o **pedido original/issue e o critério de pronto**; se a tarefa é **refatoração sem pedido de mudança**; as **telas tocadas com a evidência de navegador** (perfil usado, antes × depois, ação exercitada); as **integrações externas tocadas com a evidência do teste real**; os **comandos da etapa 2 que rodaram**, por arquivo ou tipo de arquivo, com o resultado de cada um. Registre "não se aplica" (sem tela ou integração tocada, tarefa que não é refatoração) ou "sem evidência" (tocou e não há prova) — o auditor trata só o segundo como achado.
 - Os scanners da etapa 2: caminho do `$D/scanners.md` e dos JSON que existirem (`gitleaks.json`, `trufflehog.json`, `deps-*.json`, `semgrep.json`).
-- Reauditoria (a branch já tem rodada `REPROVADO` **e** o auditor já concluiu em algum commit dela): a base do delta é o commit mais recente de `git rev-list $mb..HEAD` com `auditoria/<sha>/achados.md`, não o último reprovado — rodada sem auditor (caiu na validação, ou veio do atalho de P3, aprovado ou não) não serve de base. Sem nenhum, é primeira auditoria: diff inteiro, na ordem das etapas, sem paralelo. Na reauditoria, acrescente ao pacote os achados desse commit e o `git diff <sha auditado>..HEAD`. O auditor confere as correções e audita só o delta. O pacote da reauditoria registra também o que o escritor relatou de processo (divergências, hook contornado, regra quebrada) e as decisões do dono já tomadas, para o auditor conferir o resíduo no diff.
+- Reauditoria (a branch já tem rodada `REPROVADO` **e** o auditor já concluiu em algum commit dela): a base do delta é o commit mais recente de `git rev-list $mb..HEAD` com `auditoria/<sha>/achados.md` e `veredito.md` desta branch (commit herdado de outra branch não conta), não o último reprovado — rodada sem auditor (caiu na validação, ou veio do atalho de P3, aprovado ou não) não serve de base. Sem nenhum, é primeira auditoria: diff inteiro, na ordem das etapas, sem paralelo. Na reauditoria, acrescente ao pacote os achados desse commit e o `git diff <sha auditado>..HEAD`. O auditor confere as correções e audita só o delta. O pacote da reauditoria registra também o que o escritor relatou de processo (divergências, hook contornado, regra quebrada) e as decisões do dono já tomadas, para o auditor conferir o resíduo no diff.
 
 Diff grande (mais de ~40 arquivos ou ~3.000 linhas): divida por domínio/pasta em até 4 fatias, um `pacote-<fatia>.md` cada, e um auditor por fatia em paralelo.
 
@@ -73,7 +73,7 @@ Diff grande (mais de ~40 arquivos ou ~3.000 linhas): divida por domínio/pasta e
 - **Normal**: o resto. Um auditor só, com esforço `medium` (worker com `--effort medium`; subagente com `effort: "medium"`), sem auditor de segurança extra; contraprova só para achado P0/P1. Achado P2/P3 a sessão confere lendo o `Onde` citado: o que não fecha no código sai com o motivo no veredito, o resto segue.
 - Na dúvida, alto risco. O auditor continua Opus nos dois níveis.
 
-Despache o subagente `auditoria-pre-subida:auditor` (Opus, só leitura) com o pedido: "Audite o pacote em `<D>/pacote.md`." Grave a resposta em `$D/achados.md` (fatias: concatene) como veio, sem resumir nem reformatar: o `medir.py` lê os blocos `## A<k>`, que ficam inteiros também ao juntar listas.
+Despache o subagente `auditoria-pre-subida:auditor` (Opus, só leitura) com o pedido: "Audite o pacote em `<D>/pacote.md`." Grave a resposta em `$D/achados.md` (fatias: concatene) como veio, sem resumir nem reformatar: o `medir.py` lê os blocos `## A<k>`, que ficam inteiros também ao juntar listas. `achados.md` marca que o auditor concluiu: só o grave com a resposta de todos os auditores da rodada (fatias e segurança); sem auditor, não o crie.
 Se o ambiente impuser outro despachante para revisão (ex.: worker do Orca), use-o com o mesmo agente (`claude --agent auditoria-pre-subida:auditor`) e o mesmo pedido; vale também para o auditor de segurança abaixo e para o verificador.
 
 **Auditor de segurança extra (condicional).** A sessão decide pelo diff, sem agente. Os dois testes levam `--no-renames`: arquivo movido conta também pela origem e pelo conteúdo inteiro. Há gatilho se:
@@ -111,8 +111,6 @@ APROVADO só com: validação ok **e** zero achado confirmado na branch fora das
 
 Mostre ao usuário uma tabela (achado · prioridade · arquivo:linha · correção em uma linha) e o veredito. Reprovado: corrigir na branch, commitar e rodar esta skill de novo (etapa 3, Reauditoria), salvo o atalho de P3.
 
-**3ª reprovação da mesma branch** (conte os `veredito.md` REPROVADO dela em `<git-common-dir>/auditoria/*/`): pare. Antes de nova correção, leve ao usuário (AskUserQuestion): rever a abordagem ou dividir a entrega.
-
 **Menos rodadas, não mais auditores.** Cada reauditoria custa uma auditoria. Por isso: (1) junte numa lista só os achados do auditor principal, do de segurança e as decisões do dono, e mande de uma vez ao escritor; (2) só reaudite depois da correção completa, e só o delta; (3) mantenha, por branch, o contador de rodadas e, a cada achado, se o escritor o pegaria sozinho com o guia e os critérios (esse registro mostra se o spec do escritor precisa mudar: `fluxo-orca:delegacao` § `padrao-do-escritor.md`); (4) correção que o worker de retomada não recebe (terminal sem a sessão) é reenviada a um escritor novo, não conta como rodada.
 
 ### Atalho: só P3, sem reauditoria
@@ -124,7 +122,7 @@ Vale quando a rodada reprovou **apenas** por achado P3 (contando os anteriores n
    - tocar as regras da auditoria ou a allowlist de scanner (tudo o que `entrega § E6` lista).
 
    Na dúvida, reaudita.
-3. Rode a validação da stack nos arquivos da correção, gitleaks, TruffleHog e, se ela tocar lockfile, o audit de dependências (etapa 2). Falhou, achou segredo ou advisory em pacote que a correção mudou → sem atalho.
+3. Rode a validação da stack nos arquivos da correção, gitleaks, TruffleHog e, se ela tocar lockfile, o audit de dependências (etapa 2). Falhou, achou segredo que o auditor não tinha descartado ou advisory em pacote que a correção mudou → sem atalho.
 4. Grave o `veredito.md` do commit novo, com `VEREDITO: APROVADO`, `Na branch: 0 confirmados`, a linha `Reauditoria: dispensada` e cada achado corrigido. Não grave `achados.md` neste commit: sem auditor, ele não é base, e a rodada seguinte conta o delta do último commit com `achados.md`, o que inclui esta correção.
 
 ## 8. Depois de aprovado

@@ -51,6 +51,9 @@ diz sim 'AVISO: nenhum achado foi lido' "achados.md com conteúdo e nada lido"
 diz sim 'AVISO: veredito não lido' "rodada sem veredito.md"
 diz nao 'tokens não medidos para: auditor' "rodada sem pacote não cobra auditor"
 
+roda contraprova '## A1 — um\n- Escopo: na branch\n- Prioridade: P1 — x\n\n## A1\n- Resultado: CONFIRMADO\n- Prioridade: mantida P1\n'
+confere "bloco de contraprova dentro de achados.md não conta em dobro" "len(m['achados'])==1"
+
 roda limpa '# Auditoria\nResumo: 0 achados na branch.\n\nNenhum achado na branch.\n'
 diz nao 'nenhum achado foi lido' "auditoria sem achado não avisa"
 [ $falhas = 0 ] && echo "tudo ok" || exit 1
