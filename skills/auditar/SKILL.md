@@ -93,7 +93,7 @@ Se o ambiente impuser outro despachante para revisão (ex.: worker do Orca), use
 Com ao menos um achado "na branch", despache `auditoria-pre-subida:verificador` com "Contraprove `<D>/achados.md` com o pacote `<D>/pacote.md`." Grave em `$D/verificacao.md`. Achado REFUTADO sai; prioridade revista vale a do verificador, e irmão que ele apontar como faltando entra no achado. **INCONCLUSIVO** (o caminho fecha no código, mas depende de fato fora dele) segue para a etapa 6. Divergência que você não consegue decidir lendo o código: leve ao usuário.
 
 ## 6. Decisões do dono
-**Todo achado na branch reprova, inclusive P3**; raridade não o tira do gate. Só sai com a ciência do dono, por pergunta interativa (`AskUserQuestion`, uma por achado, até 4 por vez), para decidir sem abrir o código: **o que está errado**, onde, o que acontece se ficar e quanto custa corrigir, com "corrigir" primeiro e recomendada. Vai a ele o achado com "Decisão do dono: sim" (inclusive `entrega § E6` ainda sem decisão) e todo achado que alguém queira deixar como está. Só a escolha expressa de manter tira o achado, e ela é registrada no veredito e no PR, com data. Resposta automática (todas as recomendadas, sem resposta real) não vale.
+**Todo achado na branch reprova, inclusive P3** (trava: etapa 3). Só sai com a ciência do dono, por pergunta interativa (`AskUserQuestion`, uma por achado, até 4 por vez), para decidir sem abrir o código: **o que está errado**, onde, o que acontece se ficar e quanto custa corrigir, com "corrigir" primeiro e recomendada. Vai a ele o achado com "Decisão do dono: sim" (inclusive `entrega § E6` ainda sem decisão) e todo achado que alguém queira deixar como está. Só a escolha expressa de manter tira o achado, e ela é registrada no veredito, com data. Resposta automática (todas as recomendadas, sem resposta real) não vale.
 
 Achado **INCONCLUSIVO** vai na mesma rodada de perguntas, com o fato e como conferir (o `Fato a conferir` do verificador): "o fato se confirma" mantém o achado; "não se confirma" tira.
 
@@ -128,6 +128,6 @@ Mostre ao usuário uma tabela (achado · prioridade · arquivo:linha · correç�
 
 ## 8. Depois de aprovado
 Push, PR, comentário e merge são ações remotas: cada comando é aprovado antes pelo dono por `AskUserQuestion` (comando, alvo e efeito), nunca por pergunta solta no texto.
-- Ao abrir o PR, inclua no corpo a linha `auditoria-pre-subida: APROVADO <sha completo>` e o resumo do veredito (com os scanners que não rodaram): quem mesclar em outra máquina passa pelo hook por esse marcador.
-- PR já aberto e commit novo aprovado: o marcador vai num comentário (`gh pr comment`).
+- Ao abrir o PR, inclua no corpo a linha `auditoria-pre-subida: APROVADO <sha completo>` e o resumo do veredito (com os scanners que não rodaram) e as exceções: quem mesclar em outra máquina passa pelo hook por esse marcador.
+- PR já aberto e commit novo aprovado: o marcador e as exceções vão num comentário (`gh pr comment`).
 - Merge local na base e push: o hook aceita o commit de merge cujo segundo pai foi aprovado e cujo primeiro pai já está no remoto (ou passa pela mesma regra).
