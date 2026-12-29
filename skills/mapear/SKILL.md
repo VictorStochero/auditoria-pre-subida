@@ -5,7 +5,7 @@ description: Use para criar ou atualizar o mapa de ameaças do projeto (perfis, 
 
 # Mapa de ameaças
 
-Produz `ameacas.md` no formato de `criterios/mapa-ameacas.md` (pasta `criterios/` da skill `auditar`, em `../auditar/criterios/` a partir deste arquivo). A auditoria lê o mapa da versão do merge-base; mapa novo ou alterado numa branch passa pelo `entrega § E6`.
+Produz `ameacas.md` no formato de `criterios/mapa-ameacas.md` (pasta `criterios/` da skill `auditar`, em `../auditar/criterios/` a partir deste arquivo). A auditoria lê o mapa da versão do merge-base; mapa novo ou alterado numa branch passa pelo `entrega § E6` (decisão do dono).
 
 ## 1. Onde fica
 - Ache o guia de arquitetura como a `auditar` § 3: `wiki/`, `docs/`, `doc/` + `arquitetura`/`architecture`, ou o que o `CLAUDE.md`/`AGENTS.md` apontar. Caminho do mapa: `<pasta do guia>/ameacas.md`; sem guia, `docs/ameacas.md`.
@@ -17,4 +17,4 @@ Despache o subagente `auditoria-pre-subida:auditor` com: "Mapeie as ameaças do 
 ## 3. Gravar e confirmar
 - Grave a resposta no caminho do mapa, na árvore de trabalho. Confira que não há valor de segredo nem dado de produção.
 - Mostre ao usuário o resumo (perfis, entradas sem autorização, pontos frágeis) e **pergunte antes de commitar** (AskUserQuestion). Não commite sozinho.
-- Lembre ao usuário: versionado numa branch, o mapa novo passa pelo `entrega § E6` e é lido como regra só depois de entrar na base.
+- Lembre ao usuário: versionado numa branch, o mapa novo passa pelo `entrega § E6` (o dono decide) e é lido como regra só depois de entrar na base.
