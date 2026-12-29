@@ -110,7 +110,7 @@ Validação da stack: ok | falhou (<comando>)
 Suíte completa: ok (<comando>) | falhou (<testes>) | não rodou (reprovado antes) | não se aplica (<motivo>)
 Scanners: gitleaks <n|não rodou> · trufflehog <…> · semgrep <…> · dependências <…|não se aplica>
 Na branch: <n> confirmados (P0 <a> · P1 <b> · P2 <c> · P3 <d>) · refutados <r> · inconclusivos <i>
-Exceções decididas pelo dono: <nenhuma | A<k>: o que está errado, arquivo:linha, ciência em AAAA-MM-DD; …>
+Exceções decididas pelo dono: <nenhuma | A<k> ou E6 (<sha curto, se de rodada anterior>): o que está errado, arquivo:linha, ciência em AAAA-MM-DD; …>
 Fora da conta: <só os ids de achados.md que não contam, separados por vírgula (ex.: A2, A5) | nenhum>
 
 <os achados confirmados, no formato do auditor, com a prioridade final>
@@ -118,7 +118,7 @@ Fora da conta: <só os ids de achados.md que não contam, separados por vírgula
 ## Pré-existente (não reprova)
 <lista do auditor>
 ```
-`Na branch` conta o que fica depois das etapas 5 e 6, com a prioridade revista pela contraprova (inconclusivo que o dono manteve conta). `Fora da conta` lista os ids tirados por exceção do dono, inconclusivo descartado ou fusão com outro achado — não os refutados, que saem por `verificacao.md`. O `medir.py` confere os dois e avisa se a conta divergir.
+`Na branch` conta o que fica depois das etapas 5 e 6, com a prioridade revista pela contraprova (inconclusivo que o dono manteve conta). `Fora da conta` lista os ids tirados por exceção do dono, inconclusivo descartado ou fusão com outro achado — não os refutados, que saem por `verificacao.md`. O `medir.py` confere os dois e avisa se a conta divergir. As exceções incluem as decididas antes desta rodada (E6 e rodadas anteriores), que não entram em `Fora da conta`.
 
 APROVADO só com: validação ok, suíte completa ok (ou "não se aplica"), auditor principal **e** de segurança concluídos (em cada fatia) **e** zero achado confirmado na branch fora das exceções decididas pelo dono. A exceção é o diff vazio sem achado de scanner (etapa 1), sem o que auditar.
 
