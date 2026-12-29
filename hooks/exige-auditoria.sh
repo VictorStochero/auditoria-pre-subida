@@ -84,15 +84,18 @@ confere_pr_create() { # dir args...
 }
 confere_pr_merge() { # dir args...
     local dir=$1; shift
-    local a alvo="" pula=0
+    local a alvo="" pula=0 auto=0
     for a in "$@"; do
         if [ $pula = 1 ]; then pula=0; continue; fi
         case "$a" in
             -R|--repo|-t|--subject|-b|--body|-F|--body-file|--match-head-commit|--author-email) pula=1 ;;
+            --disable-auto) return 0 ;; # desligar não mescla nada
+            --auto|--auto=true) auto=1 ;;
             -*) ;;
             *) [ -z "$alvo" ] && alvo=$a ;;
         esac
     done
+    [ $auto = 0 ] || bloqueia "gh pr merge --auto mescla depois commits que ninguém auditou; mescle sem --auto."
     local info sha
     info=$(cd "$dir" 2>/dev/null && gh pr view $alvo --json headRefOid,body,comments 2>/dev/null) \
         || bloqueia "não consegui ler o PR pelo gh para conferir a auditoria."

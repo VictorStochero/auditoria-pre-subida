@@ -38,6 +38,7 @@ confere() { # esperado(BLOQ|LIVRE) comando [cwd]
 confere LIVRE 'gh pr create --fill'
 confere LIVRE 'git push origin feat/x:main'
 confere LIVRE 'gh pr merge 12'
+confere LIVRE 'gh pr merge 12 --auto'
 git -C "$repo" checkout -q main
 git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m direto-sem-ativacao
 confere LIVRE 'git push origin main'
@@ -148,5 +149,18 @@ confere BLOQ "git -C $repo push origin feat/desliga:trunk" "$tmp/fora"
 # Remoto com outro nome: o arquivo na base dele também ativa.
 git -C "$repo" remote rename origin upstream
 confere BLOQ 'git push upstream feat/desliga:main'
+
+# Merge automático mescla depois commits que ninguém auditou: barra até com veredito aprovado.
+aprova "$sha" APROVADO
+confere LIVRE 'gh pr merge 12 --squash'
+confere BLOQ 'gh pr merge 12 --auto --squash'
+confere BLOQ 'gh pr merge --auto=true 12'
+confere LIVRE 'gh pr merge 12 --disable-auto'
+confere LIVRE 'gh pr merge 12 --author-email auto@x.dev'
+confere LIVRE 'gh pr merge 12 --squash && echo --auto'
+confere LIVRE 'git commit --allow-empty -m "barra gh pr merge --auto"'
+if json 'gh pr merge 12 --auto' | bash "$raiz/hooks/exige-auditoria.sh" 2>&1 | grep -q 'ninguém auditou'; then ok "motivo do bloqueio"; else ruim "motivo do bloqueio"; fi
+rm -rf "$repo/.git/auditoria"
+confere LIVRE 'gh pr merge 12 --disable-auto'
 
 [ "$falhas" = 0 ] && echo "tudo ok" || { echo "$falhas falha(s)"; exit 1; }
