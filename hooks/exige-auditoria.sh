@@ -115,6 +115,8 @@ confere_pr_merge() { # dir args...
         case "$a" in
             --body-file|--match-head-commit|--author-email) pula=1 ;;
             --disable-auto) return 0 ;; # desligar não mescla nada
+            '>'|'>>'|'&>'|'&>>'|[0-9]'>'|[0-9]'>>') pula=1 ;; # redireção: o arquivo vem na palavra seguinte
+            [\<\>]*|'&>'*|[0-9]'>'*) ;;
             -*) ;;
             *) [ -z "$alvo" ] && alvo=$a ;;
         esac

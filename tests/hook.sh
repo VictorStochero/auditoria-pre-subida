@@ -276,6 +276,11 @@ for c in '12 --match-head-commit "$(git rev-parse HEAD)" --auto' '12 --subject "
     '12 --body "a && b" --auto=true' '12 -t "a | b" --auto' '12 --body "linha 1\nlinha 2" --auto' '12 --squash \\n --auto'; do
     motivo 'ninguém auditou' "gh pr merge $c"
 done
+# Redireção não é alvo.
+for c in '--squash --delete-branch 2>&1' '--squash > log 2>&1' '--squash </dev/null' '--squash &> log' "--squash -F - <<'EOF'\nnota\nEOF"; do
+    outro LIVRE "gh pr merge $c" '|' "$vale" "$nada"
+done
+for c in '--squash 2>&1 12' '--squash >> log 12' '12 --squash 2>&1'; do outro LIVRE "gh pr merge $c" '|12' "$vale" "$nada"; done
 # Linha sem fim ou sem o sha não é leitura do PR.
 GH_CRU="vale $sha" marca BLOQ 'gh devolve linha sem fim' "$vale"
 GH_CRU=$'vale\n' marca BLOQ 'gh devolve linha sem o sha' "$vale"
