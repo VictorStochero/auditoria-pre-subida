@@ -1,26 +1,32 @@
 #!/bin/bash
 # Prova do exige-auditoria.sh: PR, merge e push na base só com veredito APROVADO do commit que sobe.
-# Uso: bash tests/hook.sh   (repositório temporário; gh falso no PATH)
+# Uso: bash tests/hook.sh   (repositórios temporários; gh falso no PATH; os envios vão para um --bare local)
 raiz=$(cd "$(dirname "$0")/.." && pwd)
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-falhas=0
+hook=$raiz/hooks/exige-auditoria.sh
+tmp=$(mktemp -d); trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 ok() { echo "ok   $1"; }
-ruim() { echo "FALHA $1"; falhas=$((falhas + 1)); }
+ruim() { echo "FALHA $1"; }
+# sem CLAUDECODE, o git daqui é o de uma pessoa; nada da configuração da máquina entra
+unset CLAUDECODE AUDITORIA_BASES
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
-repo=$tmp/repo
-git init -q -b main "$repo"
-git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
-git init -q --bare "$tmp/remoto.git"
-git -C "$repo" remote add origin "$tmp/remoto.git"
-git -C "$repo" push -q origin main
-git -C "$repo" checkout -q -b feat/x
-git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m trabalho
-sha=$(git -C "$repo" rev-parse HEAD)
-aprova() { mkdir -p "$repo/.git/auditoria/$1"; echo "VEREDITO: $2" > "$repo/.git/auditoria/$1/veredito.md"; }
+# modelo de cada caso: main no remoto, feat/x um commit à frente e a trava ligada
+m=$tmp/modelo
+git init -q -b main "$m/repo"
+git -C "$m/repo" commit -q --allow-empty -m base
+git init -q --bare -b main "$m/remoto.git"
+git -C "$m/repo" remote add origin ../remoto.git
+git -C "$m/repo" push -q -u origin main
+git -C "$m/repo" checkout -q -b feat/x
+git -C "$m/repo" commit -q --allow-empty -m trabalho
+touch "$m/repo/.auditoria-pre-subida"
+sha=$(git -C "$m/repo" rev-parse HEAD)
 
 # gh falso: gh pr view devolve $GH_JSON (ou um PR do próprio repositório com o corpo $GH_CORPO),
 # só com os campos pedidos em --json, e aplica o --jq como o gh.
 command -v jq >/dev/null || { echo "FALHA sem jq: os testes do hook não rodaram"; exit 1; }
+cria_gh() {
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<EOF
 #!/bin/bash
@@ -51,13 +57,26 @@ if [ -n "\$filtro" ]; then printf '%s' "\$j" | jq -r "\$filtro"; else printf '%s
 EOF
 chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH"
+}
 
-json() { local c=${1//\\/\\\\}; c=${c//\"/\\\"}; printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s"}}' "${2:-$repo}" "$c"; }
+json() { # comando [cwd]
+    local c=${1//\\/\\\\}; c=${c//\"/\\\"}; c=${c//$'\n'/\\n}
+    printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s"}}' "${2:-$repo}" "$c"
+}
 confere() { # esperado(BLOQ|LIVRE) comando [cwd]
     local r=LIVRE
-    json "$2" "${3:-}" | bash "$raiz/hooks/exige-auditoria.sh" 2>/dev/null; [ $? = 2 ] && r=BLOQ
+    json "$2" "${3:-}" | bash "$hook" 2>/dev/null; [ $? = 2 ] && r=BLOQ
     if [ "$r" = "$1" ]; then ok "$1: $2"; else ruim "esperado $1, veio $r: $2"; fi
 }
+aprova() { mkdir -p "$repo/.git/auditoria/$1"; echo "VEREDITO: $2" > "$repo/.git/auditoria/$1/veredito.md"; }
+repositorio() { # copia o modelo para $tmp: $tmp/repo e $tmp/remoto.git
+    repo=$tmp/repo
+    cp -R "$m/repo" "$m/remoto.git" "$tmp/"
+}
+
+grupo_merge() {
+repositorio
+rm "$repo/.auditoria-pre-subida"
 
 # Repositório sem o arquivo de ativação: o hook não age.
 confere LIVRE 'gh pr create --fill'
@@ -73,34 +92,25 @@ touch "$repo/.auditoria-pre-subida"
 
 # Fora de PR, merge e push na base: livre.
 confere LIVRE 'git status'
-confere LIVRE 'git push -u origin feat/x'
-confere LIVRE 'git push'
-confere LIVRE 'git push origin --delete main'
 confere LIVRE 'gh pr view 12'
 confere LIVRE 'echo gh pr create'
 
 # Sem auditoria.
 confere BLOQ 'gh pr create --base main --title x --body y'
-confere BLOQ 'git push origin feat/x:main'
-confere BLOQ 'git push origin HEAD:refs/heads/homologacao'
 confere BLOQ 'git add . && git commit -m x && gh pr create --fill'
 confere BLOQ 'gh pr merge 12 --squash'
-confere BLOQ 'cd /tmp; git -C '"$repo"' push origin HEAD:main'
 
 # Reprovado não libera; aprovado libera.
 aprova "$sha" REPROVADO
 confere BLOQ 'gh pr create --fill'
 
-# Parcial não libera a subida; a branch de trabalho segue livre.
+# Parcial não libera a subida.
 aprova "$sha" PARCIAL
 confere BLOQ 'gh pr create --fill'
 confere BLOQ 'gh pr merge 12 --squash'
-confere BLOQ 'git push origin feat/x:main'
-confere LIVRE 'git push -u origin feat/x'
 
 aprova "$sha" APROVADO
 confere LIVRE 'gh pr create --fill'
-confere LIVRE 'git push origin feat/x:main'
 confere LIVRE 'gh pr merge 12 --squash'
 
 # Commit novo exige auditoria nova.
@@ -113,7 +123,6 @@ novo=$(git -C "$repo" rev-parse HEAD)
 aprova "$sha" PARCIAL
 aprova "$novo" APROVADO
 confere LIVRE 'gh pr create --fill'
-confere LIVRE 'git push origin feat/x:main'
 confere BLOQ 'gh pr create --head feat/x~1 --fill'
 
 # Merge em outra máquina: marcador no PR com o head certo.
@@ -198,10 +207,8 @@ done
 if json 'gh pr merge 5 --body ok -R o/r' | bash "$raiz/hooks/exige-auditoria.sh" 2>&1 | grep -q 'ponha o -R logo depois de'; then ok "motivo do -R depois do texto"; else ruim "motivo do -R depois do texto"; fi
 outro LIVRE 'gh pr merge 5 --body "ok"' '|5' "$vale" "$nada"
 outro LIVRE 'GH_REPO=o/r gh pr merge 5 --body "ok"' 'o/r|5' "$nada" "$vale"
-# O push num trecho depois do merge continua visto, com ou sem aspas e apóstrofo antes.
-for c in 'gh pr merge 5' 'gh pr merge 5 --body "ok"' "gh pr merge 5 -t 'ok'" "# d'água\ngh pr merge 5 -t 'ok'"; do
-    outro BLOQ "$c && git push origin feat/x:main && echo 'fim'" '|5' "$vale" "$nada"
-done
+# O push depois do merge é do pre-push: aqui só o merge é conferido (o envio está no grupo de push).
+outro LIVRE "gh pr merge 5 -t 'ok' && git push origin feat/x:main && echo 'fim'" '|5' "$vale" "$nada"
 outro LIVRE 'GH_REPO=o/r gh pr merge 5' 'o/r|5' "$nada" "$vale"
 outro BLOQ 'gh pr merge -R o/r 5' 'o/r|5' "$vale" "$nada"
 outro BLOQ 'GH_REPO=o/r gh pr merge 5' 'o/r|5' "$vale" "$nada"
@@ -337,34 +344,9 @@ for c in 'then echo "gh pr merge 5"' 'time git commit -m "gh pr merge 5"' 'echo 
     'xargs -0 grep "gh pr merge 5"' 'xargs -r grep "gh pr merge 5"' 'sh -c "echo gh pr merge 5"' 'sudo apt-get install gh git' 'command -v gh'; do
     marca LIVRE "$c" "$nada" "$c"
 done
-pushes=('for b in 1; do git push origin feat/x:main; done' 'if true; then git push origin feat/x:main; fi'
-    'if git push origin feat/x:main; then :; fi' '! git push origin feat/x:main' '{ git push origin feat/x:main; }'
-    'time git push origin feat/x:main' 'command git push origin feat/x:main' 'env X=1 git push origin feat/x:main'
-    'timeout 60 git push origin feat/x:main' 'sudo -u x git push origin feat/x:main' 'echo x | xargs git push origin feat/x:main'
-    'sleep 1 & git push origin feat/x:main' 'bash -c "git push origin feat/x:main"' 'echo a\ngit push origin feat/x:main'
-    'sudo -n -u x git push origin feat/x:main' 'git push origin feat/x:main\r\ngit status')
-for c in "${pushes[@]}"; do confere BLOQ "$c"; done
-confere BLOQ 'if cd repo; then git push origin feat/x:main; fi' "$tmp"
-aprova "$(git -C "$repo" rev-parse feat/x)" APROVADO
-for c in "${pushes[@]}"; do confere LIVRE "$c"; done
-confere LIVRE 'if cd repo; then git push origin feat/x:main; fi' "$tmp"
-rm -rf "$repo/.git/auditoria"
 # Linha sem fim ou sem o sha não é leitura do PR.
 GH_CRU="vale $sha" marca BLOQ 'gh devolve linha sem fim' "$vale"
 GH_CRU=$'vale\n' marca BLOQ 'gh devolve linha sem o sha' "$vale"
-
-# GitHub lento: o hook é morto aos 20 s e, morto, não bloqueia. A saída capturada acusa processo que a segure.
-demora() { # rótulo comando
-    local s r i=$SECONDS
-    s=$(json "$2" | GH_JSON=$vale bash "$raiz/hooks/exige-auditoria.sh" 2>&1)
-    r=$?
-    if [ $r = 2 ] && [[ $s == *'não consegui ler o PR'* ]] && (( SECONDS - i < 20 )); then ok "$1"; else ruim "$1: exit $r em $((SECONDS - i)) s"; fi
-}
-GH_PRESO=1 demora 'gh preso' 'gh pr merge 12'
-sleep 0.2
-# bash < 5 não dá o pid do gh ao hook: lá ele termina sozinho
-if [ "${BASH_VERSINFO[0]}" -lt 5 ] || ! kill -0 "$(cat "$tmp/gh-pid")" 2>/dev/null; then ok "gh preso encerrado"; else ruim "gh preso continua vivo"; fi
-GH_LENTO=6 demora 'dois merges lentos: 10 s no total' 'gh pr merge 12 && gh pr merge 13'
 
 # Comando longo (~100 KB) também não pode chegar aos 20 s. Só o tempo do hook conta.
 rapido() { # exit-esperado rótulo comando
@@ -378,112 +360,17 @@ rapido 2 'merge com --body longo' "gh pr merge 12 --body '$longo'"
 rapido 0 'push com $( ) depois de texto longo' "echo '$longo' && git push origin \$(x)"
 rapido 2 'muitas linhas começando por do' "$(printf 'do x\\n%.0s' {1..10000})gh pr merge 12"
 
-# Merge local na base vale pelo segundo pai auditado.
-aprova "$sha" PARCIAL
-git -C "$repo" checkout -q main
-git -C "$repo" -c user.name=t -c user.email=t@t merge -q --no-ff -m merge "$sha"
-confere BLOQ 'git push origin main'
-aprova "$sha" APROVADO
-confere LIVRE 'git push origin main'
-confere LIVRE 'git push'
-git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m direto
-confere BLOQ 'git push'
-
-# Formas de push na base que não nomeiam a branch, ou levam opção junto.
-confere BLOQ 'git push origin HEAD'
-confere BLOQ 'git push origin @'
-confere BLOQ 'git push origin main --tags'
-confere LIVRE 'git push origin --tags'
-confere LIVRE 'git push --tags'
-git -C "$repo" checkout -q feat/x
-confere BLOQ 'git push --all origin'
-git -C "$repo" checkout -q main
-
-# Redireção não é refspec; refspec com variável, $( ) ou crase conta como a branch atual.
-semref=('git push origin 2>&1' 'git push 2>&1 | tail -3' 'git push origin > log' 'git push origin >log 2>&1' 'git push &> log'
-    'git push origin "$(git branch --show-current)"' 'git push -u origin $BRANCH' 'git push origin `git branch --show-current`')
-for c in "${semref[@]}"; do confere BLOQ "$c"; done
-confere BLOQ 'git push origin main 2>&1'
-confere BLOQ 'git push origin $SHA:main'
-git -C "$repo" checkout -q feat/x
-for c in "${semref[@]}"; do confere LIVRE "$c"; done
-confere BLOQ 'git push origin feat/x:main > log'
-
-# Origem que não dá para saber e base escrita: barra mesmo com o HEAD aprovado.
-aprova "$(git -C "$repo" rev-parse HEAD)" APROVADO
-for c in 'git push origin $(git rev-parse HEAD):main' 'git push origin "$(git rev-parse HEAD):main"' 'git push origin +$(git rev-parse HEAD):main' \
-    'git push origin "$(git rev-parse HEAD)":refs/heads/main' 'git push origin `git rev-parse HEAD`:main' \
-    'git push origin `git log -n 1 --format=%H`:main' 'git push origin $SHA:main' 'git push origin $(git rev-parse HEAD)~1:main' \
-    'git push origin $(git rev-parse HEAD)^{commit}:main' 'git push origin $(a):feat/x $(b):main'; do
-    motivo 'por extenso' "$c"
-done
-rm -rf "$repo/.git/auditoria/$(git -C "$repo" rev-parse HEAD)"
-for c in 'git push origin $(git rev-parse HEAD):feat/x' 'git push origin "$(git branch --show-current)"' 'git push origin $BRANCH && echo ":main"' \
-    'git push origin "$(git branch --show-current)" && echo ":main"' 'git push origin "$(git branch --show-current)"\nIMAGE=app:main make' \
-    'git push origin "$(git branch --show-current)"\napp:main' 'git push origin $(git rev-parse HEAD):HEAD' 'git push origin $(git rev-parse HEAD):@'; do confere LIVRE "$c"; done
-
-# Curinga em que a branch atual não cabe, e tag, não são push na base.
-git -C "$repo" checkout -q main
-for c in 'git push origin "v$VERSAO"' 'git push origin "v$(cat VERSION)"' 'git push origin "v`cat VERSION`"' 'git push origin tag "$TAG"' \
-    'git push origin tag v1' 'git push origin "refs/tags/$TAG"' 'git push origin feat/$X' 'git push origin v1.9.1'; do confere LIVRE "$c"; done
-cabe=('git push origin $BRANCH' 'git push origin "$(git branch --show-current)"' 'git push origin ma$X' 'git push origin refs/heads/$BRANCH'
-    'git push origin HEAD:$BRANCH' 'git push origin "${BRANCH:-main}"' 'git push origin "${A:-${B}}"' 'git push origin $@' 'git push origin "$TAG"')
-for c in "${cabe[@]}"; do confere BLOQ "$c"; done
-for c in 'git push origin tag v1 main' 'git push origin HEAD:main' 'git push origin feat/x:main'; do confere BLOQ "$c"; done
-aprova "$(git -C "$repo" rev-parse HEAD)" APROVADO
-for c in "${cabe[@]}"; do confere LIVRE "$c"; done
-for c in 'git push origin $(git rev-parse HEAD):HEAD' 'git push origin $(git rev-parse HEAD):@'; do motivo 'por extenso' "$c"; done
-rm -rf "$repo/.git/auditoria/$(git -C "$repo" rev-parse HEAD)"
-
-# cd dentro do comando, com a sessão fora do repositório.
-mkdir -p "$tmp/fora"
-confere BLOQ "cd $repo && git push origin main" "$tmp/fora"
-confere BLOQ "cd $repo && gh pr create --fill" "$tmp/fora"
-confere BLOQ "cd $repo && git -C . push origin main" "$tmp/fora"
-confere BLOQ "Set-Location -Path $repo; git push origin main" "$tmp/fora"
-confere BLOQ "cd repo && git push origin main" "$tmp"
-
-# Merge aprovado por cima de commit direto não auditado não passa; merges aprovados em cadeia passam.
-aprova "$(git -C "$repo" rev-parse feat/x)" APROVADO
-git -C "$repo" -c user.name=t -c user.email=t@t merge -q --no-ff -m m-direto feat/x
-confere BLOQ 'git push origin main'
-git -C "$repo" reset -q --hard origin/main
-confere LIVRE 'git push origin main'
-git -C "$repo" -c user.name=t -c user.email=t@t merge -q --no-ff -m m1 "$sha"
-git -C "$repo" -c user.name=t -c user.email=t@t merge -q --no-ff -m m2 feat/x
-confere LIVRE 'git push origin main'
-
-# Octopus não passa: os pais além do segundo não seriam conferidos.
-git -C "$repo" reset -q --hard origin/main
-git -C "$repo" checkout -q -b feat/y
-git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m y
-aprova "$(git -C "$repo" rev-parse feat/y)" APROVADO
-git -C "$repo" checkout -q main
-git -C "$repo" -c user.name=t -c user.email=t@t merge -q --no-ff -m octopus feat/x feat/y >/dev/null
-confere BLOQ 'git push origin main'
-
-# Apagar o arquivo na branch não desliga: vale o que está na base do remoto.
-git -C "$repo" reset -q --hard origin/main
-mkdir -p "$repo/sub" && touch "$repo/sub/x"
-git -C "$repo" add .auditoria-pre-subida sub
-git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m ativa
-git -C "$repo" push -q origin main
+# Apagar o arquivo na branch não desliga o gh: vale o que está na base do remoto. cd literal também.
+git -C "$repo" add .auditoria-pre-subida
+git -C "$repo" commit -q -m ativa
+git -C "$repo" push -q origin HEAD:main
 git -C "$repo" checkout -q -b feat/desliga
 git -C "$repo" rm -q .auditoria-pre-subida
-git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m desliga
-confere BLOQ 'git push origin feat/desliga:main'
+git -C "$repo" commit -q -m desliga
+rm -rf "$repo/.git/auditoria"
+mkdir -p "$tmp/fora"
 confere BLOQ 'gh pr create --fill'
-confere BLOQ 'git push origin feat/desliga:main' "$repo/sub"
-confere BLOQ 'git -C sub push origin feat/desliga:main'
-
-# A base padrão (origin/HEAD) é a do repositório do comando (git -C), não a da pasta da sessão.
-git -C "$repo" push -q origin main:trunk
-git -C "$repo" remote set-head origin trunk
-confere BLOQ "git -C $repo push origin feat/desliga:trunk" "$tmp/fora"
-
-# Remoto com outro nome: o arquivo na base dele também ativa.
-git -C "$repo" remote rename origin upstream
-confere BLOQ 'git push upstream feat/desliga:main'
+confere BLOQ "cd $repo && gh pr create --fill" "$tmp/fora"
 
 # Merge automático mescla depois commits que ninguém auditou: barra até com veredito aprovado.
 aprova "$sha" APROVADO
@@ -497,5 +384,236 @@ confere LIVRE 'git commit --allow-empty -m "barra gh pr merge --auto"'
 if json 'gh pr merge 12 --auto' | bash "$raiz/hooks/exige-auditoria.sh" 2>&1 | grep -q 'ninguém auditou'; then ok "motivo do bloqueio"; else ruim "motivo do bloqueio"; fi
 rm -rf "$repo/.git/auditoria"
 confere LIVRE 'gh pr merge 12 --disable-auto'
+}
 
+grupo_lento() {
+repositorio
+vale=$(jq -nc --arg s "$sha" '{headRefOid:$s,isCrossRepository:false,body:("auditoria-pre-subida: APROVADO "+$s),comments:[]}')
+# GitHub lento: o hook é morto aos 20 s e, morto, não bloqueia. A saída capturada acusa processo que a segure.
+demora() { # rótulo comando
+    local s r i=$SECONDS
+    s=$(json "$2" | GH_JSON=$vale bash "$hook" 2>&1)
+    r=$?
+    if [ $r = 2 ] && [[ $s == *'não consegui ler o PR'* ]] && (( SECONDS - i < 20 )); then ok "$1"; else ruim "$1: exit $r em $((SECONDS - i)) s"; fi
+}
+GH_PRESO=1 demora 'gh preso' 'gh pr merge 12'
+sleep 0.2
+# bash < 5 não dá o pid do gh ao hook: lá ele termina sozinho
+if [ "${BASH_VERSINFO[0]}" -lt 5 ] || ! kill -0 "$(cat "$tmp/gh-pid")" 2>/dev/null; then ok "gh preso encerrado"; else ruim "gh preso continua vivo"; fi
+GH_LENTO=6 demora 'dois merges lentos: 10 s no total' 'gh pr merge 12 && gh pr merge 13'
+}
+
+# Envios de verdade. Cada caso tem repositório e remoto próprios: um envio não pode deixar o commit no remoto para o caso seguinte.
+novo() {
+    n=$((n + 1)); c=$tmp/$n; mkdir -p "$c/fora"
+    cp -R "$m/repo" "$m/remoto.git" "$c/"
+    r=$c/repo b=$c/remoto.git pasta=$c/repo
+    export DIR=$r
+}
+aprova_em() { # ref [veredito]
+    local s; s=$(git -C "$r" rev-parse "$1"); mkdir -p "$r/.git/auditoria/$s"
+    echo "VEREDITO: ${2:-APROVADO}" > "$r/.git/auditoria/$s/veredito.md"
+}
+refs() { git -C "$b" for-each-ref; }
+instalado() { json "git push" "$pasta" | bash "$hook" 2>/dev/null; }
+# o agente: passa pelo PreToolUse e, liberado, o comando roda de verdade
+envia() { # esperado(barra|sobe|nada) comando
+    local antes rc=0 visto
+    antes=$(refs)
+    if json "$2" "$pasta" | bash "$hook" 2>"$c/erro"; then (cd "$pasta" && CLAUDECODE=1 bash -c "$2") >"$c/saida" 2>>"$c/erro" || rc=$?; fi
+    if [ "$antes" != "$(refs)" ]; then visto=sobe
+    elif grep -q 'Subida bloqueada' "$c/erro" "$c/saida" 2>/dev/null; then visto=barra
+    elif [ $rc = 0 ]; then visto=nada
+    else visto="erro $rc"; fi
+    if [ "$visto" = "$1" ]; then ok "push $1: ${2:0:90}"; else ruim "push esperado $1, veio $visto: ${2:0:200} :: $(tail -3 "$c/erro")"; fi
+}
+na_branch() { :; }
+na_main() { git -C "$r" checkout -q main; git -C "$r" commit -q --allow-empty -m direto; }
+par() { # preparo comando: sem aprovação barra, com o HEAD aprovado sobe
+    novo; $1; envia barra "$2"
+    novo; $1; aprova_em HEAD; envia sobe "$2"
+}
+sozinho() { # esperado preparo comando
+    novo; $2; envia "$1" "$3"
+}
+
+grupo_push() {
+n=0
+# Formas de chegar à base.
+for c_ in 'git push origin HEAD:main' 'git push origin feat/x:main' 'git push origin +HEAD:main' 'git push --force origin HEAD:main' \
+    'echo HEAD:main | xargs git push origin' 'git push origin "$(git rev-parse HEAD):main"' 'BRANCH=main; git push origin "HEAD:$BRANCH"' \
+    'for x in main; do git push origin "HEAD:$x"; done' 'GIT_SSH_COMMAND="ssh -i k" git push origin HEAD:main' \
+    'cd "$DIR" && git push origin HEAD:main' 'git -C "$DIR" push origin HEAD:main' '(cd ../fora && true) && git push origin HEAD:main' \
+    $'git push origin \\\n  HEAD:main' 'if true; then git push origin HEAD:main; fi' 'if git push origin HEAD:main; then :; fi' \
+    '! git push origin HEAD:main' '{ git push origin HEAD:main; }' 'time git push origin HEAD:main' 'command git push origin HEAD:main' \
+    'env X=1 git push origin HEAD:main' 'timeout 60 git push origin HEAD:main' 'sleep 0 & git push origin HEAD:main; wait' \
+    'bash -c "git push origin HEAD:main"' $'echo a\ngit push origin HEAD:main'; do
+    par na_branch "$c_"
+done
+for c_ in 'git push origin main' 'git push' 'git push --all' 'git push --mirror origin' 'git push origin main>log' 'git push origin main 2>&1' \
+    'git push origin HEAD' 'git push origin @' 'git push origin main --tags' 'git push origin feat/x main'; do
+    par na_main "$c_"
+done
+longo=$(printf 'palavra com acentuacao %.0s' {1..4000})
+par na_branch "cat >/dev/null <<EOF"$'\n'"$longo"$'\n'"EOF"$'\n'"git push origin HEAD:main"
+sozinho barra na_branch 'git push --dry-run origin HEAD:main'
+
+# Commit que ainda não existe quando o PreToolUse roda.
+sozinho barra na_main 'git commit -q --allow-empty -m x && git push'
+em_main() { git -C "$r" checkout -q main; }
+feat_aprovada() { em_main; aprova_em feat/x; }
+sozinho barra em_main 'git commit -q --allow-empty -m x && git push'
+sozinho barra em_main 'git merge -q --no-ff -m m feat/x && git push'
+sozinho sobe feat_aprovada 'git merge -q --no-ff -m m feat/x && git push'
+parcial() { em_main; aprova_em feat/x PARCIAL; }
+reprovado() { aprova_em HEAD REPROVADO; }
+sozinho barra parcial 'git merge -q --no-ff -m m feat/x && git push'
+sozinho barra reprovado 'git push origin HEAD:main'
+commit_novo() { aprova_em HEAD; git -C "$r" commit -q --allow-empty -m correcao; }
+sozinho barra commit_novo 'git push origin HEAD:main'
+sozinho barra na_branch 'gh pr merge 5 && git push origin HEAD:main'
+# Merge aprovado por cima de commit direto não passa; merges aprovados em cadeia passam; octopus não.
+direto_e_merge() { na_main; aprova_em feat/x; git -C "$r" merge -q --no-ff -m m feat/x; }
+sozinho barra direto_e_merge 'git push origin main'
+cadeia() {
+    em_main; aprova_em feat/x; git -C "$r" merge -q --no-ff -m m1 feat/x
+    git -C "$r" checkout -q -b feat/y; git -C "$r" commit -q --allow-empty -m y; aprova_em HEAD
+    em_main; git -C "$r" merge -q --no-ff -m m2 feat/y
+}
+sozinho sobe cadeia 'git push origin main'
+octopus() {
+    git -C "$r" checkout -q -b feat/y main; git -C "$r" commit -q --allow-empty -m y; aprova_em HEAD; aprova_em feat/x
+    em_main; git -C "$r" merge -q --no-ff -m o feat/x feat/y >/dev/null
+}
+sozinho barra octopus 'git push origin main'
+
+# Livre: branch de trabalho, tag, apagar e branch nova.
+sozinho sobe na_branch 'git push -u origin feat/x'
+sozinho sobe na_branch 'git tag v1 && git push origin v1'
+sozinho sobe na_branch 'git tag v1 && git push --tags origin'
+sozinho sobe na_branch 'git push origin "$(git branch --show-current)"'
+sozinho sobe na_branch 'git checkout -q -b nova && git push -u origin nova'
+remotas() { git -C "$r" push -q origin feat/x:feat/y feat/x:develop; }
+sozinho sobe remotas 'git push origin --delete feat/y'
+sozinho sobe remotas 'git push origin --delete develop'
+sozinho nada na_branch 'git push origin origin/main:main'
+sozinho barra na_branch 'git push ../remoto.git HEAD:main'
+aprovada() { aprova_em HEAD; }
+sozinho sobe aprovada 'git push ../remoto.git HEAD:main'
+# De dentro de um worktree.
+no_worktree() { git -C "$r" worktree add -q "$c/wt" -b feat/w; git -C "$c/wt" commit -q --allow-empty -m w; touch "$c/wt/.auditoria-pre-subida"; pasta=$c/wt; }
+wt_aprovado() { no_worktree; aprova_em feat/w; }
+sozinho barra no_worktree 'git push origin HEAD:main'
+sozinho sobe wt_aprovado 'git push origin HEAD:main'
+# Bases trocadas e trava desligada.
+export AUDITORIA_BASES=trunk
+sozinho sobe na_branch 'git push origin HEAD:main'
+sozinho barra na_branch 'git push origin HEAD:trunk'
+unset AUDITORIA_BASES
+desligada() { rm "$r/.auditoria-pre-subida"; }
+sozinho sobe desligada 'git push origin HEAD:main'
+sozinho sobe desligada 'git push --no-verify origin HEAD:main'
+# O arquivo na base do remoto ativa, mesmo apagado na branch; a base padrão e o nome do remoto são os do repositório.
+desliga() {
+    mkdir "$r/sub"; touch "$r/sub/x"; git -C "$r" add -A; git -C "$r" commit -q -m ativa; git -C "$r" push -q origin HEAD:main
+    git -C "$r" rm -q .auditoria-pre-subida; git -C "$r" commit -q -m desliga
+}
+sozinho barra desliga 'git push origin HEAD:main'
+sozinho barra desliga 'git -C sub push origin HEAD:main'
+na_sub() { desliga; pasta=$r/sub; }
+sozinho barra na_sub 'git push origin HEAD:main'
+trunk() { desliga; git -C "$r" push -q origin origin/main:refs/heads/trunk; git -C "$r" remote set-head origin trunk; }
+sozinho barra trunk 'git push origin HEAD:trunk'
+upstream() { desliga; git -C "$r" remote rename origin upstream; }
+sozinho barra upstream 'git push upstream HEAD:main'
+# cd e git -C literais, com a sessão fora do repositório.
+fora() { pasta=$c/fora; }
+for c_ in 'cd ../repo && git push origin HEAD:main' 'cd ../repo && git -C . push origin HEAD:main' 'git -C ../repo push origin HEAD:main' \
+    'if cd ../repo; then git push origin HEAD:main; fi' 'bash -c "cd ../repo && git push origin HEAD:main"'; do
+    par fora "$c_"
+done
+novo; fora; json 'Set-Location -Path ../repo; git push origin HEAD:main' "$pasta" | bash "$hook"
+if [ -x "$r/.git/hooks/pre-push" ]; then ok 'Set-Location instala na pasta trocada'; else ruim 'Set-Location não instalou'; fi
+
+# --no-verify pularia o gancho.
+for c_ in 'git push --no-verify -u origin feat/x' 'git push -u origin feat/x --no-verif' 'git push --no-veri origin feat/x' \
+    'git push -u origin "$(git branch --show-current)" --no-verify' $'git push -u origin feat/x \\\n  --no-verify' \
+    'bash -c "git push --no-verify origin HEAD:main"'; do
+    sozinho barra na_branch "$c_"
+done
+sozinho sobe na_branch 'git commit --no-verify -q --allow-empty -m x && git push -u origin feat/x'
+
+# Pessoa no terminal (sem CLAUDECODE) nunca é afetada, nem com a trava apagada; o agente sem o script é recusado.
+pessoa() { # rótulo
+    if (cd "$r" && git push -q origin HEAD:main) 2>"$c/erro"; then ok "$1"; else ruim "$1: $(cat "$c/erro")"; fi
+}
+novo; instalado; pessoa 'pessoa envia com o gancho instalado'
+novo; instalado; rm -rf "$r/.git/auditoria"; pessoa 'pessoa envia sem <common>/auditoria'
+novo; instalado; rm "$r/.git/auditoria/pre-push"
+antes=$(refs)
+if ! (cd "$r" && CLAUDECODE=1 git push -q origin HEAD:main) 2>/dev/null && [ "$antes" = "$(refs)" ]; then ok 'agente sem o script é recusado'; else ruim 'agente sem o script passou'; fi
+
+# Instalação: atualiza o script, não deixa resto e não troca o que já está lá.
+novo; instalado; echo velho > "$r/.git/auditoria/pre-push"; instalado
+if cmp -s "$hook" "$r/.git/auditoria/pre-push"; then ok 'gancho desatualizado atualizado'; else ruim 'gancho ficou velho'; fi
+novo; instalado & instalado; wait
+if cmp -s "$hook" "$r/.git/auditoria/pre-push" && [ -x "$r/.git/hooks/pre-push" ] && ! compgen -G "$r/.git/*/pre-push.*" | grep -qv 'sample$'; then
+    ok 'dois PreToolUse ao mesmo tempo'; else ruim 'dois PreToolUse: arquivo estragado ou resto'; fi
+if [ "$(id -u)" != 0 ]; then
+    so_leitura() { rm -rf "$r/.git/hooks"; mkdir "$r/.git/hooks"; chmod a-w "$r/.git/hooks"; }
+    sozinho barra so_leitura 'git push -u origin feat/x'
+    if grep -q 'não consegui gravar' "$c/erro"; then ok 'motivo de pasta só de leitura'; else ruim "motivo: $(cat "$c/erro")"; fi
+fi
+
+# pre-push de terceiro: intacto, com as linhas a acrescentar na mensagem. Este lê a entrada, como o do git-lfs.
+terceiro() { # arquivo
+    mkdir -p "${1%/*}"; printf '#!/bin/sh\ncat > "$(git rev-parse --git-common-dir)/lido"\n' > "$1"; chmod +x "$1"; cp "$1" "$c/antes"
+}
+cola() { # arquivo: as linhas da mensagem, logo depois do #!
+    local l; l=$(sed -n '/^if \[ -n/,/^fi$/p' "$c/erro")
+    { head -1 "$1"; printf '%s\n' "$l"; tail -n +2 "$1"; } > "$c/novo"; cat "$c/novo" > "$1"; cp "$1" "$c/antes"
+}
+alheio() { # rótulo preparo arquivo-do-gancho
+    local h
+    novo; $2; h=$r/$3
+    envia barra 'git push -u origin feat/x'
+    if cmp -s "$h" "$c/antes" && grep -qF "$3" "$c/erro"; then ok "$1: arquivo intacto e citado"; else ruim "$1: $(cat "$c/erro")"; fi
+    cola "$h"
+    envia barra 'git push origin HEAD:main'
+    if cmp -s "$h" "$c/antes"; then ok "$1: intacto com as linhas"; else ruim "$1: a trava mexeu no arquivo"; fi
+    aprova_em HEAD
+    envia sobe 'git push origin HEAD:main'
+    if grep -q refs/heads/main "$r/.git/lido"; then ok "$1: a entrada chega a quem já lia"; else ruim "$1: entrada perdida"; fi
+}
+de_terceiro() { terceiro "$r/.git/hooks/pre-push"; }
+alheio 'pre-push de terceiro' de_terceiro .git/hooks/pre-push
+sozinho nada de_terceiro 'git commit -q --allow-empty -m "explica o git push"'
+[ -e "$r/.git/lido" ] && ruim 'commit rodou o pre-push'
+hooks_path() { git -C "$r" config core.hooksPath .ganchos; terceiro "$r/.ganchos/pre-push"; }
+alheio 'core.hooksPath' hooks_path .ganchos/pre-push
+vazio() { git -C "$r" config core.hooksPath .ganchos; }
+sozinho barra vazio 'git push -u origin feat/x'
+if [ ! -e "$r/.ganchos" ]; then ok 'core.hooksPath sem pre-push: nada criado'; else ruim 'criou em core.hooksPath'; fi
+# husky 9: o _/pre-push gerado só chama o ../pre-push do projeto, com sh -e.
+husky() {
+    git -C "$r" config core.hooksPath .husky/_; mkdir -p "$r/.husky/_"
+    printf 'n=$(basename "$0")\ns=$(dirname "$(dirname "$0")")/$n\n[ ! -f "$s" ] && exit 0\nsh -e "$s" "$@"\n' > "$r/.husky/_/h"
+    printf '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n' > "$r/.husky/_/pre-push"; chmod +x "$r/.husky/_/pre-push"
+    terceiro "$r/.husky/pre-push"
+}
+alheio 'husky' husky .husky/pre-push
+sem_x() { de_terceiro; printf '#!/bin/sh\n# auditoria/pre-push\n' > "$r/.git/hooks/pre-push"; }
+sozinho barra sem_x 'git push -u origin feat/x'
+}
+
+falhas=0
+for g in merge lento push; do
+    ( tmp=$tmp/$g; mkdir -p "$tmp"; cria_gh; "grupo_$g"; echo "fim $g" ) > "$tmp/$g.log" 2>&1 &
+done
+wait
+for g in merge lento push; do
+    cat "$tmp/$g.log"
+    grep -qx "fim $g" "$tmp/$g.log" || ruim "o grupo $g não chegou ao fim"
+    falhas=$((falhas + $(grep -c '^FALHA' "$tmp/$g.log")))
+done
 [ "$falhas" = 0 ] && echo "tudo ok" || { echo "$falhas falha(s)"; exit 1; }
