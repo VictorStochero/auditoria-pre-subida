@@ -58,11 +58,11 @@ Reprovou: corrija, commite e rode de novo, qualquer que seja a prioridade dos ac
 
 ## O que o hook bloqueia
 
-Só em repositório ativado (acima). `VEREDITO: PARCIAL` não vale como aprovado.
+Só em repositório ativado (acima). O hook lê os comandos das ferramentas Bash, PowerShell e Monitor. `VEREDITO: PARCIAL` não vale como aprovado.
 
 | Comando do agente | Exige |
 |---|---|
-| `git push` para branch base | veredito APROVADO do commit enviado, ou commit que já está no remoto; merge local vale pelo segundo pai aprovado se o primeiro já estiver no remoto (ou passar pela mesma regra) |
+| `git push` para branch base | veredito APROVADO do commit enviado, ou commit que já está nessa mesma base do remoto; merge local vale pelo segundo pai aprovado se o primeiro já estiver nessa mesma base do remoto (ou passar pela mesma regra) |
 | `git push --no-verify` | sempre barrado, em qualquer branch: pularia a conferência |
 | `gh pr create` (ou `new`) | veredito do `--head`; sem ele, ou se não der para saber qual é, do `HEAD` |
 | `gh pr merge` | veredito local do head do PR, ou o marcador no PR (merge feito em outra máquina) |
@@ -79,7 +79,7 @@ Quem confere é o `pre-push` do git, que recebe do próprio git o remoto, a bran
 
 O gancho só age com `CLAUDE_CODE_CHILD_SESSION` no ambiente, que o Claude Code põe no que as ferramentas e os hooks dele abrem. O push de pessoa num terminal, inclusive o integrado das extensões de IDE, não muda (exceção nos limites). Em Claude Code anterior à 2.1.172 a variável não existe, e o push do agente é barrado com o aviso para atualizar. O gancho também roda no `--dry-run`, que por isso é barrado igual.
 
-**Já existe um `pre-push`** (git-lfs, husky, `core.hooksPath`): a trava não mexe nele. Ela barra o push do agente e mostra as linhas a colar. Elas vão logo depois do `#!`, antes de qualquer linha que leia a entrada, e o arquivo precisa ser executável. No husky, o arquivo é o `.husky/pre-push`. Num gancho versionado, as linhas valem para todo o time: quem usa o Claude Code sem o plugin terá o push recusado.
+**Já existe um `pre-push`** (git-lfs, husky, `core.hooksPath`): a trava não mexe nele. Ela barra o push do agente e mostra as linhas a colar. Elas vão logo depois do `#!`, antes de qualquer linha que leia a entrada, e o arquivo precisa ser executável. As linhas só agem em repositório com o `.auditoria-pre-subida` na raiz do worktree ou com a trava já instalada; nos outros o push segue, também num gancho global. No husky, o arquivo é o `.husky/pre-push`. Sem o `.husky/_/pre-push` (dependências não instaladas), o git não roda gancho nenhum: o push do agente é barrado até instalar as dependências ou rodar o script `prepare` do projeto. Num gancho versionado, as linhas valem para todo o time: num projeto ativado, quem usa o Claude Code sem o plugin terá o push recusado.
 
 **Para remover**: apague `.git/hooks/pre-push` (se for o atalho da trava) ou as linhas coladas, e `.git/auditoria/pre-push`. Desligar o plugin não remove o que já foi instalado.
 
@@ -92,10 +92,11 @@ Limites do envio:
 - O push dentro de um tmux que já estava aberto antes não tem a marca e passa.
 - Um terminal aberto de dentro do Claude Code herda a variável e conta como agente. Quanto ao comando com `!`, a documentação não diz se recebe a variável, e não foi testado.
 - O primeiro push de um repositório sem o gancho passa se o hook não descobrir a pasta: clone novo acessado por `cd` com variável ou pasta com espaço, `git clone … && cd … && git push`, ou push feito por dentro de um script.
-- Com `pre-push` alheio e com `--no-verify`, o push é achado pelo texto: lançador fora da lista abaixo, `timeout "$T"` ou `--git-dir <pasta>` escapam, `--no-verify` vindo de variável ou do `xargs` também, e linha de heredoc ou de mensagem que começa pelo push conta como push.
+- Com `pre-push` alheio e com `--no-verify`, o push é achado pelo texto: lançador fora da lista abaixo, `timeout "$T"` ou `--git-dir <pasta>` escapam, `--no-verify` vindo de variável ou do `xargs` também, e linha de heredoc ou de mensagem que começa pelo push conta como push. O texto também não acha `git -c chave="a b"`, `git -C "pasta com espaço"` nem apelido do git (`git p`).
+- Com `pre-push` alheio sem as linhas, a pasta que o hook não descobre (`cd` com variável, `bash -c "cd … && git push"`) escapa em todo envio, não só no primeiro.
+- Com as linhas num gancho global, uma branch sem o arquivo de ativação, num clone sem o script, sobe sem conferência, mesmo com o arquivo na base.
 - Em Claude Code anterior à 2.1.172, o aviso de versão também depende do texto: o push que o hook não acha (essas formas, dentro de um script ou em pasta não descoberta) passa, sempre, porque o gancho não reconhece o agente.
-- Um push pela ferramenta Monitor não instala o gancho: o hook só vê Bash e PowerShell.
-- Commit que já está numa base do remoto sobe, mesmo que o push recue a branch.
+- Commit que já está nessa mesma base do remoto sobe, mesmo que o push recue a branch.
 
 ### O `gh`, pelo texto do comando
 
@@ -109,11 +110,15 @@ O comando é visto também depois de `do`, `then`, `if`, `while`, `!`, `{`, `&`,
 
 Limites do `gh`:
 
-- Não são vistos `gh api …/merge`, `gh pr -R dono/repo merge`, `export GH_REPO`, apelidos, outros lançadores (`setsid`, `find -exec`, `timeout "$T"`), comando entre crases, `{gh` colado, `sudo -u git git …` nem `VAR="a $(x) b"` antes do comando.
+- Não são vistos `gh api …/merge`, `gh pr -R dono/repo merge`, `export GH_REPO`, apelidos, outros lançadores (`setsid`, `find -exec`, `timeout "$T"`), comando entre crases, `{gh` colado, `sudo -u git git …` nem `VAR="a $(x) b"`, `VAR="a;b"` (separador sem espaço) ou `bash -c 'VAR="a b" gh …'`.
+- Também não são vistos `$r = gh pr merge 12` e `function f { … }` no PowerShell, nem o executável entre aspas (`"gh" pr merge 12`).
+- Barram à toa: `MSG="veja; gh pr merge 12" git status` (depois de `;`, `&&`, `|` ou parêntese, o texto do valor é lido como comando) e `git commit -m 'explica $(gh pr merge 12)'`.
+- O `$( )` de um comando git é lido no fim da linha: em `git tag -m "$(gh pr merge 12)" && cd ../outro`, vale a pasta do `cd`.
+- Uma linha com milhares de `VAR="a b"`, ou de `$( )` num mesmo git, passa dos 20 s do hook, e hook morto não bloqueia.
 - Pasta: o `cd` vale quando a pasta existe e é literal. Com variável, `$(…)`, espaço no nome, `cd -`, `popd` ou depois de `bash -c`/`sudo`, vale a anterior. Parêntese solto em texto pode confundir o `(cd …)`. `\n` em caminho do Windows é lido como quebra de linha.
 - `git commit && gh pr create` confere o commit de antes (o merge confere de novo). Um `--head <branch>` citado no `--body` é conferido no lugar do `HEAD`.
 - `git checkout -- arquivo && gh pr merge` sem número barra à toa.
-- Citar `--auto` no `--body` do próprio merge barra (use `--body-file`). Com opção com valor ou corte, `--auto` em qualquer ponto do comando barra. `--auto=1` passa. `--disable-auto` só vale antes de qualquer opção com valor.
+- Citar `--auto` no `--body` do próprio merge barra (use `--body-file`). Com opção com valor ou corte, `--auto` em qualquer ponto do comando barra. `--auto=1` passa. `--disable-auto` só vale antes de qualquer opção com valor. O `--auto` e o `-R` escritos num `VAR="…"` ou no `$( )` de um git também contam.
 - Um `-R` depois de opção com valor barra, mesmo em outro trecho (`&& grep -R`), salvo se o `-R` do merge já veio antes; aí um segundo `-R` escondido por um corte não é visto. `-R "$VAR"` barra.
 - O merge depois de `xargs -d '\n'`, e o `(…)` no lugar do PR no PowerShell, conferem o PR da branch. A ativação é a da pasta, mesmo com `-R`.
 - Marcador dentro de bloco de código de quem tem vínculo vale; `MEMBER` é vínculo com a organização, não garante escrita.
