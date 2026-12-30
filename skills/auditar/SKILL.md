@@ -85,12 +85,14 @@ Grave em `$D`:
   - veredito de outra branch (commit herdado) ou contra outra `base:` — o trecho entre as duas bases nunca foi auditado;
   - veredito sem aquela linha: rodada anterior à 1.8.0 (o auditor de segurança podia não ter rodado, ou só em parte das fatias), queda na validação, diff vazio, auditor que falhou ou fatia sem resposta;
   - `achados.md` ou `achados-seguranca.md` ausente;
-  - veredito PARCIAL do próprio HEAD (delta vazio: o que ficou para depois nunca seria cobrado);
+  - veredito PARCIAL do próprio HEAD (delta vazio);
   - commit fora de `git rev-list $mb..HEAD` (rebase, amend, squash).
 
   Sem base válida, é primeira auditoria: diff inteiro, na ordem das etapas, sem paralelo. **Base PARCIAL, ou rodada PARCIAL depois da base**: o delta traz código novo, não só correção. Siga a ordem das etapas, sem paralelo (o pacote leva os resultados, não os comandos), e peça no pacote para conferir também o que atravessa as partes (o código novo usando o já auditado).
 
-  Na reauditoria, acrescente ao pacote os achados desse commit e o `git diff <sha auditado>..HEAD`. O auditor confere as correções e audita só o delta. O pacote da reauditoria registra também o que o escritor relatou de processo (divergências, hook contornado, regra quebrada), para o auditor conferir o resíduo no diff.
+  **Branch com rodada PARCIAL, com qualquer base ou sem base**: o pacote (e o de cada fatia) leva o que **todas** as parciais dela deixaram para depois (do `pacote.md` de cada uma, achadas pela linha `Branch:` do veredito, mesmo fora de `$mb..HEAD`) e diz o que o plano ainda adia, que continua na lista. O auditor confere cada item no código do HEAD, mesmo fora do delta: o que já devia estar entregue e falta, ou está pela metade, é achado na branch (critério: a abertura de `entrega.md`, ou o de segurança que couber). O pacote diz que isso vale também na contraprova: linha que não é da branch não refuta item prometido e não entregue. Item que o dono tirou do plano não é, com a decisão no pacote.
+
+  Na reauditoria, acrescente ao pacote os achados desse commit e o `git diff <sha auditado>..HEAD`. O auditor confere as correções e audita o delta e, fora dele, só o que o pacote mandar conferir. O pacote da reauditoria registra também o que o escritor relatou de processo (divergências, hook contornado, regra quebrada), para o auditor conferir o resíduo no diff.
 
 Diff grande (mais de ~40 arquivos ou ~3.000 linhas): divida por domínio/pasta em até 4 fatias, um `pacote-<fatia>.md` cada, e um auditor por fatia em paralelo.
 
