@@ -143,6 +143,6 @@ Mostre ao usuário uma tabela (achado · prioridade · arquivo:linha · correç�
 
 ## 8. Depois de aprovado
 Push, PR, comentário e merge são ações remotas: cada comando é aprovado antes pelo dono por `AskUserQuestion` (comando, alvo e efeito), nunca por pergunta solta no texto.
-- Ao abrir o PR, inclua no corpo a linha `auditoria-pre-subida: APROVADO <sha completo>` e o resumo do veredito (com os scanners que não rodaram) e as exceções: quem mesclar em outra máquina passa pelo hook por esse marcador.
+- Ao abrir o PR, inclua no corpo a linha `auditoria-pre-subida: APROVADO <sha completo>` e o resumo do veredito (com os scanners que não rodaram) e as exceções: quem mesclar em outra máquina passa pelo hook por esse marcador. Ele vale no começo da linha (não citado nem no meio de frase), no corpo de PR que não é de fork ou em comentário de dono, membro ou colaborador do repositório; em PR de fork, ponha-o em comentário de quem tem esse vínculo.
 - PR já aberto e commit novo aprovado: o marcador e as exceções vão num comentário (`gh pr comment`).
 - Merge local na base e push: o hook aceita o commit de merge cujo segundo pai foi aprovado e cujo primeiro pai já está no remoto (ou passa pela mesma regra).

@@ -61,9 +61,11 @@ Reprovou: corrija, commite e rode de novo, qualquer que seja a prioridade dos ac
 | Comando | Exige |
 |---|---|
 | `gh pr create` | veredito APROVADO do `HEAD` (ou do `--head`) |
-| `gh pr merge` | veredito local do head do PR, ou a linha `auditoria-pre-subida: APROVADO <sha>` no corpo ou num comentário do PR (merge feito em outra máquina) |
+| `gh pr merge` | veredito local do head do PR, ou a linha `auditoria-pre-subida: APROVADO <sha>` no corpo de PR que não é de fork, ou em comentário de dono, membro ou colaborador (merge feito em outra máquina) |
 | `gh pr merge --auto` | sempre barrado: mescla depois commits que ninguém auditou (`--disable-auto` passa). Limites: citar `--auto` no `--body` do próprio merge também barra, e citar ali `--disable-auto` pula a conferência; `--auto=1` e outras grafias raras passam |
 | `git push` para branch base | veredito do commit enviado, ou commit que já está no remoto; merge local vale pelo segundo pai aprovado se o primeiro já estiver no remoto (ou passar pela mesma regra) |
+
+O marcador tem de começar a linha (vale com marcador de lista, negrito ou crase); linha citada (`>`) ou no meio de frase não vale. Em PR de fork, ele vai em comentário de quem tem vínculo com o repositório. Limites: dentro de bloco de código de quem tem vínculo, a linha vale; `MEMBER` é vínculo com a organização e não garante escrita no repositório.
 
 Só em repositório ativado (acima). `VEREDITO: PARCIAL` não vale como aprovado em nenhum deles. Push da sua branch de trabalho é livre. Bases padrão: `main master homologacao desenvolvimento develop production producao staging` e a `origin/HEAD` do repositório. Para trocar, defina `AUDITORIA_BASES` (separadas por espaço) no `env` do `settings.json`.
 

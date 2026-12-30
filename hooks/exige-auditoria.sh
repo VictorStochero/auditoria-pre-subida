@@ -82,6 +82,16 @@ confere_pr_create() { # dir args...
     local sha; sha=$(git -C "$dir" rev-parse -q --verify "${head:-HEAD}^{commit}" 2>/dev/null) || return 0
     aprovado "$dir" "$sha" || bloqueia "gh pr create com ${sha:0:9} sem auditoria aprovada."
 }
+# --jq do gh (regex de Go): sai "<vale|recusado|nenhum> <head>"; nenhum texto do PR chega à saída.
+# Qualquer um comenta num repositório público: o corpo só vale fora de fork; o comentário, com vínculo.
+marcador='(.headRefOid | strings | select(test("^[0-9a-f]{40}$"))) as $s
+| ("auditoria-pre-subida: APROVADO " + $s) as $m
+| ("^[ \\t]*([-*+][ \\t]+|[0-9]+[.)][ \\t]+)?[*` \\t]*auditoria-pre-subida: APROVADO [*` ]*" + $s + "([^0-9A-Za-z]|$)") as $linha
+| [ (select(.isCrossRepository == false) | .body),
+    (.comments[]? | select(.authorAssociation == "OWNER" or .authorAssociation == "MEMBER" or .authorAssociation == "COLLABORATOR") | .body) ] as $confiaveis
+| (if any($confiaveis[] | strings | split("\n")[]; test($linha)) then "vale"
+   elif any((.body, .comments[]?.body) | strings; contains($m)) then "recusado"
+   else "nenhum" end) + " " + $s'
 confere_pr_merge() { # dir args...
     local dir=$1; shift
     local a alvo="" pula=0 auto=0
@@ -96,14 +106,15 @@ confere_pr_merge() { # dir args...
         esac
     done
     [ $auto = 0 ] || bloqueia "gh pr merge --auto mescla depois commits que ninguém auditou; mescle sem --auto."
-    local info sha
-    info=$(cd "$dir" 2>/dev/null && gh pr view $alvo --json headRefOid,body,comments 2>/dev/null) \
+    local info estado sha motivo=""
+    info=$(cd "$dir" 2>/dev/null && gh pr view $alvo --json headRefOid,isCrossRepository,body,comments --jq "$marcador" 2>/dev/null) \
         || bloqueia "não consegui ler o PR pelo gh para conferir a auditoria."
-    sha=$(printf '%s' "$info" | grep -oE '"headRefOid"[[:space:]]*:[[:space:]]*"[0-9a-f]+"' | grep -oE '[0-9a-f]{40}')
+    read -r estado sha <<<"$info"
     aprovado "$dir" "$sha" && return 0
-    # quem mescla em outra máquina não tem o veredito local: vale o marcador que a skill põe no corpo ou num comentário do PR
-    printf '%s' "$info" | grep -q "auditoria-pre-subida: APROVADO $sha" && return 0
-    bloqueia "gh pr merge com ${sha:0:9} sem auditoria aprovada (nem local, nem marcador no PR)."
+    # quem mescla em outra máquina não tem o veredito local: vale o marcador que a skill põe no PR
+    [ "$estado" = vale ] && return 0
+    [ "$estado" = recusado ] && motivo=" O marcador não valeu: precisa começar a linha, no corpo de PR que não é de fork ou em comentário de dono, membro ou colaborador."
+    bloqueia "gh pr merge com ${sha:0:9} sem auditoria aprovada (nem local, nem marcador no PR).$motivo"
 }
 
 set -f

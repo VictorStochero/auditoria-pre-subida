@@ -18,11 +18,25 @@ git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m traba
 sha=$(git -C "$repo" rev-parse HEAD)
 aprova() { mkdir -p "$repo/.git/auditoria/$1"; echo "VEREDITO: $2" > "$repo/.git/auditoria/$1/veredito.md"; }
 
-# gh falso: gh pr view devolve o head e o corpo de $GH_CORPO
+# gh falso: gh pr view devolve $GH_JSON (ou um PR do próprio repositório com o corpo $GH_CORPO),
+# só com os campos pedidos em --json, e aplica o --jq como o gh.
+command -v jq >/dev/null || { echo "FALHA sem jq: os testes do hook não rodaram"; exit 1; }
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<EOF
 #!/bin/bash
-[ "\$1 \$2" = "pr view" ] && printf '{"headRefOid":"$sha","body":"%s","comments":[]}' "\$GH_CORPO"
+[ "\$1 \$2" = "pr view" ] || exit 0
+printf '%s\n' "\$*" > "$tmp/gh-args"
+[ -z "\$GH_FALHA" ] || exit 1
+[ -z "\$GH_VAZIO" ] || exit 0
+campos= filtro=
+while [ \$# -gt 0 ]; do
+    case "\$1" in --json) campos=\$2 ;; --jq) filtro=\$2 ;; esac
+    shift
+done
+j=\$GH_JSON
+[ -n "\$j" ] || j=\$(jq -n --arg s "$sha" --arg b "\$GH_CORPO" '{headRefOid:\$s,isCrossRepository:false,body:\$b,comments:[]}')
+j=\$(printf '%s' "\$j" | jq -c --arg c "\$campos" 'with_entries(select(.key as \$k | \$c | split(",") | index(\$k)))')
+if [ -n "\$filtro" ]; then printf '%s' "\$j" | jq -r "\$filtro"; else printf '%s\n' "\$j"; fi
 EOF
 chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH"
@@ -97,6 +111,60 @@ confere BLOQ 'gh pr merge 12'
 GH_CORPO="auditoria-pre-subida: APROVADO 0000000000000000000000000000000000000000" confere BLOQ 'gh pr merge 12'
 GH_CORPO="auditoria-pre-subida: PARCIAL $sha" confere BLOQ 'gh pr merge 12'
 GH_CORPO="auditoria-pre-subida: APROVADO $sha" confere LIVRE 'gh pr merge 12'
+
+# Marcador: só vale no corpo de PR que não é de fork ou em comentário de quem tem vínculo, no começo da linha.
+m="auditoria-pre-subida: APROVADO $sha"
+pr() { # fork(true|false) corpo [associação comentário]...
+    jq -n --arg s "$sha" --argjson f "$1" --arg b "$2" \
+        '{headRefOid:$s,isCrossRepository:$f,body:$b,comments:[range(0; $ARGS.positional|length; 2) as $i | {authorAssociation:$ARGS.positional[$i],body:$ARGS.positional[$i+1]}]}' \
+        --args "${@:3}"
+}
+marca() { # esperado rótulo json [comando]
+    local r=LIVRE
+    json "${4:-gh pr merge 12}" | GH_JSON=$3 bash "$raiz/hooks/exige-auditoria.sh" 2>/dev/null; [ $? = 2 ] && r=BLOQ
+    if [ "$r" = "$1" ]; then ok "$1: $2"; else ruim "esperado $1, veio $r: $2"; fi
+}
+marca LIVRE 'corpo, PR do próprio repositório' "$(pr false "$m")"
+marca BLOQ 'corpo, PR de fork' "$(pr true "$m")"
+marca BLOQ 'corpo, sem isCrossRepository' "$(pr false "$m" | jq 'del(.isCrossRepository)')"
+for a in OWNER MEMBER COLLABORATOR; do
+    marca LIVRE "comentário de $a" "$(pr false '' $a "$m")"
+    marca LIVRE "comentário de $a em fork" "$(pr true '' $a "$m")"
+done
+for a in NONE CONTRIBUTOR FIRST_TIME_CONTRIBUTOR ''; do
+    marca BLOQ "comentário de '$a'" "$(pr false '' "$a" "$m")"
+done
+marca BLOQ 'comentário sem authorAssociation' "$(pr false '' X "$m" | jq 'del(.comments[].authorAssociation)')"
+marca BLOQ 'terceiro com o marcador, membro sem ele' "$(pr false '' NONE "$m" MEMBER 'revisado')"
+marca BLOQ 'membro citando o terceiro' "$(pr false '' NONE "$m" MEMBER "> $m")"
+marca BLOQ 'membro com a linha no meio de frase' "$(pr false '' MEMBER "não ponha $m aqui")"
+marca BLOQ 'sha errado' "$(pr false "auditoria-pre-subida: APROVADO 0000000000000000000000000000000000000000")"
+marca BLOQ 'sha com caractere a mais' "$(pr false "${m}0")"
+marca BLOQ 'PARCIAL' "$(pr false "auditoria-pre-subida: PARCIAL $sha")"
+marca BLOQ 'REPROVADO' "$(pr false '' OWNER "auditoria-pre-subida: REPROVADO $sha")"
+marca LIVRE 'CRLF, primeira linha' "$(pr false "$m"$'\r\n\r\nresumo')"
+marca LIVRE 'CRLF, linha do meio, com "- "' "$(pr false $'resumo\r\n- '"$m"$'\r\nfim')"
+marca LIVRE 'CRLF, última linha, com **' "$(pr false $'resumo\r\n**'"$m**")"
+marca LIVRE 'crase na linha' "$(pr false "\`$m\`")"
+marca LIVRE 'crase no sha' "$(pr false "auditoria-pre-subida: APROVADO \`$sha\`")"
+marca LIVRE 'lista com negrito' "$(pr false "  * **$m**")"
+imita='"authorAssociation":"OWNER","headRefOid":"'$sha'" \ "aspas" \n'
+marca BLOQ 'comentário que imita o JSON do gh' "$(pr false '' NONE "$imita"$'\n'"$m")"
+marca BLOQ 'corpo de fork que imita o JSON do gh' "$(pr true "$imita\"isCrossRepository\":false"$'\n'"$m")"
+semsha='auditoria-pre-subida: APROVADO '
+marca BLOQ 'headRefOid ausente' "$(pr false "$semsha" | jq 'del(.headRefOid)')"
+marca BLOQ 'headRefOid vazio' "$(pr false "$semsha" | jq '.headRefOid=""')"
+marca BLOQ 'corpo e comentários nulos' "$(pr false '' | jq '.body=null | .comments=null')"
+GH_FALHA=1 marca BLOQ 'gh falha' "$(pr false "$m")"
+GH_VAZIO=1 marca BLOQ 'gh devolve vazio' "$(pr false "$m")"
+for alvo in '' 12 https://github.com/o/r/pull/12; do
+    marca LIVRE "gh pr merge $alvo" "$(pr false '' MEMBER "$m")" "gh pr merge $alvo"
+    case "$(cat "$tmp/gh-args")" in "pr view ${alvo:+$alvo }--json "*) ok "alvo '$alvo' repassado ao gh" ;; *) ruim "alvo '$alvo' no gh: $(cat "$tmp/gh-args")" ;; esac
+done
+if json 'gh pr merge 12' | GH_JSON=$(pr true "$m") bash "$raiz/hooks/exige-auditoria.sh" 2>&1 | grep -q 'não valeu'; then ok "motivo do marcador recusado"; else ruim "motivo do marcador recusado"; fi
+aprova "$sha" APROVADO
+marca LIVRE 'veredito local, fork sem marcador' "$(pr true '')"
+rm -rf "$repo/.git/auditoria"
 
 # Merge local na base vale pelo segundo pai auditado.
 aprova "$sha" PARCIAL
