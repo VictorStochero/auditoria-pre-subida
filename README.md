@@ -31,6 +31,7 @@ Com a branch commitada:
 ```
 /auditoria-pre-subida:auditar            # base detectada (PR aberto, CLAUDE.md ou origin/HEAD)
 /auditoria-pre-subida:auditar main       # base explícita
+/auditoria-pre-subida:auditar main parcial: <ponto>   # ponto marcado no plano, no meio do trabalho
 /auditoria-pre-subida:mapear             # cria ou atualiza o mapa de ameaças do projeto
 ```
 
@@ -53,6 +54,8 @@ Em diff que toca trava (hook que barra comando), reprova o que falha no uso comu
 
 Reprovou: corrija, commite e rode de novo, qualquer que seja a prioridade dos achados; na segunda reprovação da branch, a causa raiz e um plano vão ao dono antes da correção. A reauditoria confere as correções e olha só o que mudou desde o último commit auditado por completo (auditor principal e de segurança, em todas as fatias), em paralelo ao resto da validação e aos scanners (o Semgrep e os testes localizados rodam antes); sem um assim — inclusive quando as rodadas anteriores são de antes da 1.8.0 ou caíram na validação —, a auditoria é completa.
 
+**Auditoria parcial**: nos pontos que o plano marcar, antes de o resto ser escrito em cima. Mesmos auditores e contraprova; o que o plano deixou para depois não é achado, e a suíte completa não roda. O veredito é sempre `PARCIAL`: não libera PR, merge nem push na base, e não conta como reprovação. Os achados são corrigidos antes da próxima tarefa. A auditoria seguinte confere as correções e olha só o que veio depois, incluindo o que atravessa as partes, na ordem normal (sem paralelo).
+
 ## O que o hook bloqueia
 
 | Comando | Exige |
@@ -62,7 +65,7 @@ Reprovou: corrija, commite e rode de novo, qualquer que seja a prioridade dos ac
 | `gh pr merge --auto` | sempre barrado: mescla depois commits que ninguém auditou (`--disable-auto` passa). Limites: citar `--auto` no `--body` do próprio merge também barra, e citar ali `--disable-auto` pula a conferência; `--auto=1` e outras grafias raras passam |
 | `git push` para branch base | veredito do commit enviado, ou commit que já está no remoto; merge local vale pelo segundo pai aprovado se o primeiro já estiver no remoto (ou passar pela mesma regra) |
 
-Só em repositório ativado (acima). Push da sua branch de trabalho é livre. Bases padrão: `main master homologacao desenvolvimento develop production producao staging` e a `origin/HEAD` do repositório. Para trocar, defina `AUDITORIA_BASES` (separadas por espaço) no `env` do `settings.json`.
+Só em repositório ativado (acima). `VEREDITO: PARCIAL` não vale como aprovado em nenhum deles. Push da sua branch de trabalho é livre. Bases padrão: `main master homologacao desenvolvimento develop production producao staging` e a `origin/HEAD` do repositório. Para trocar, defina `AUDITORIA_BASES` (separadas por espaço) no `env` do `settings.json`.
 
 Para desligar num projeto, tire o `.auditoria-pre-subida` da branch base, por um commit auditado. Apagá-lo só na branch de trabalho não desliga: o arquivo presente numa base de qualquer remoto (`<remoto>/<base>`, como ficou no último `git fetch`) também ativa o bloqueio. Num clone que nunca buscou a base (`--single-branch` de outra branch), essa checagem não tem o que ler até um `git fetch <remoto> <base>`. Na máquina inteira, `/plugin disable auditoria-pre-subida@stochero`.
 

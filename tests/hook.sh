@@ -65,6 +65,14 @@ confere BLOQ 'cd /tmp; git -C '"$repo"' push origin HEAD:main'
 # Reprovado não libera; aprovado libera.
 aprova "$sha" REPROVADO
 confere BLOQ 'gh pr create --fill'
+
+# Parcial não libera a subida; a branch de trabalho segue livre.
+aprova "$sha" PARCIAL
+confere BLOQ 'gh pr create --fill'
+confere BLOQ 'gh pr merge 12 --squash'
+confere BLOQ 'git push origin feat/x:main'
+confere LIVRE 'git push -u origin feat/x'
+
 aprova "$sha" APROVADO
 confere LIVRE 'gh pr create --fill'
 confere LIVRE 'git push origin feat/x:main'
@@ -75,16 +83,27 @@ git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m corre
 confere BLOQ 'gh pr create --fill'
 confere LIVRE 'gh pr create --head feat/x~1 --fill'
 
+# Parcial num commit e, depois, APROVADO no commit novo: libera pelo novo.
+novo=$(git -C "$repo" rev-parse HEAD)
+aprova "$sha" PARCIAL
+aprova "$novo" APROVADO
+confere LIVRE 'gh pr create --fill'
+confere LIVRE 'git push origin feat/x:main'
+confere BLOQ 'gh pr create --head feat/x~1 --fill'
+
 # Merge em outra máquina: marcador no PR com o head certo.
 rm -rf "$repo/.git/auditoria"
 confere BLOQ 'gh pr merge 12'
 GH_CORPO="auditoria-pre-subida: APROVADO 0000000000000000000000000000000000000000" confere BLOQ 'gh pr merge 12'
+GH_CORPO="auditoria-pre-subida: PARCIAL $sha" confere BLOQ 'gh pr merge 12'
 GH_CORPO="auditoria-pre-subida: APROVADO $sha" confere LIVRE 'gh pr merge 12'
 
 # Merge local na base vale pelo segundo pai auditado.
-aprova "$sha" APROVADO
+aprova "$sha" PARCIAL
 git -C "$repo" checkout -q main
 git -C "$repo" -c user.name=t -c user.email=t@t merge -q --no-ff -m merge "$sha"
+confere BLOQ 'git push origin main'
+aprova "$sha" APROVADO
 confere LIVRE 'git push origin main'
 confere LIVRE 'git push'
 git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m direto
