@@ -182,39 +182,31 @@ outro() { # esperado comando "repo|alvo" pasta outro
     [ "$(cat "$tmp/gh-alvo" 2>/dev/null)" = "$3" ] || ruim "gh recebeu '$(cat "$tmp/gh-alvo" 2>/dev/null)', esperado '$3': $2"
 }
 for c in '-R o/r 5' '-Ro/r 5' '-R=o/r 5' '--repo o/r 5' '--repo=o/r 5' '5 -R o/r' "-R 'o/r' 5" '-R "o/r" 5' '--repo="o/r" 5' \
-    '-sR o/r 5' '-sRo/r 5' '-R x/y -R o/r 5' '5 --body "a; b (c)" -R o/r' '5 --body "" -R o/r' "5 -b 'a | b' -R o/r" \
-    '5 --body "a && b\nc" --subject="x; y" -R o/r' '5 -t"a; b" -R o/r' '5 --body "crase \` escapada \`" -R o/r'; do
-    case "$c" in *'crase'*) c='5 --body "crase \` escapada \`" -R o/r' ;; esac
+    '-sR o/r 5' '-sRo/r 5' '-R x/y -R o/r 5' '5 -R o/r --body "ok"' '-R o/r 5 -b "a; b" -t x' '5 --body-file nota -R o/r'; do
     outro LIVRE "gh pr merge $c" 'o/r|5' "$nada" "$vale"
 done
 outro LIVRE 'gh pr merge -R github.example/o/r 5' 'github.example/o/r|5' "$nada" "$vale"
-# Valor montado em pedaços: a palavra inteira é o texto.
-for c in "5 --body 'it'\\''s; ok' -R o/r" '5 --body x"a; b" -R o/r' '5 --body="a"'"'b; c'"' -R o/r'; do
-    outro LIVRE "gh pr merge $c" 'o/r|5' "$nada" "$vale"
+# Depois de um texto, -R pode ser opção ou parte dele: barra sem chegar ao gh.
+for c in '5 --body "ok" -R o/r' '5 --body "ver -R x/y"' '5 --body "" -R o/r' '5 --body=ok -R o/r' '5 --subject x --repo o/r' \
+    '5 -b x --repo=o/r' '5 -sb x -Ro/r' '5 -tx -R o/r' '5 -t x -sR o/r'; do
+    outro BLOQ "gh pr merge $c" '' "$vale" "$vale"
 done
-outro BLOQ 'gh pr merge 5 --body x"$(a; b)" -R o/r' '' "$vale" "$vale"
-# Apóstrofo em comentário desalinha as aspas: o push depois do merge não pode sumir.
-outro BLOQ "# d'água\ngh pr merge 5 -t 'ok' && git push origin feat/x:main && echo 'fim'" '|5' "$vale" "$nada"
+if json 'gh pr merge 5 --body ok -R o/r' | bash "$raiz/hooks/exige-auditoria.sh" 2>&1 | grep -q 'antes do texto ou use --body-file'; then ok "motivo do -R depois do texto"; else ruim "motivo do -R depois do texto"; fi
+outro LIVRE 'gh pr merge 5 --body "ok"' '|5' "$vale" "$nada"
+outro LIVRE 'GH_REPO=o/r gh pr merge 5 --body "ok"' 'o/r|5' "$nada" "$vale"
+# O push num trecho depois do merge continua visto, com ou sem aspas e apóstrofo antes.
+for c in 'gh pr merge 5' 'gh pr merge 5 --body "ok"' "gh pr merge 5 -t 'ok'" "# d'água\ngh pr merge 5 -t 'ok'"; do
+    outro BLOQ "$c && git push origin feat/x:main && echo 'fim'" '|5' "$vale" "$nada"
+done
 outro LIVRE 'GH_REPO=o/r gh pr merge 5' 'o/r|5' "$nada" "$vale"
 outro BLOQ 'gh pr merge -R o/r 5' 'o/r|5' "$vale" "$nada"
 outro BLOQ 'GH_REPO=o/r gh pr merge 5' 'o/r|5' "$vale" "$nada"
 outro LIVRE 'GH_REPO=x/y gh pr merge 5 -R o/r' 'o/r|5' "$nada" "$vale"
-outro LIVRE 'gh pr merge 5 --body "ver -R x/y"' '|5' "$vale" "$nada"
-outro LIVRE "gh pr merge 5 --subject 'ver -R x/y'" '|5' "$vale" "$nada"
-outro LIVRE 'gh pr merge 5 --body "$(cat nota)"' '|5' "$vale" "$nada"
-outro LIVRE 'gh pr merge 5 --body "cita --auto"' '|5' "$vale" "$nada"
-outro BLOQ 'gh pr merge 5 --body "cita --disable-auto"' '|5' "$nada" "$vale"
-outro BLOQ 'git commit -m "fix -t" && gh pr merge 5 --body "ok"' '|5' "$nada" "$vale"
-# Sem chegar ao gh: -R sem valor, ou texto que pode executar comando junto de -R.
-for c in '5 -R' '5 --repo=' '5 --body "$(cat nota; echo)" -R o/r' '5 -b "$TXT" -R o/r' "5 --body \$'a; b' -R o/r"; do
+for c in '5 -R' '5 --repo=' '5 -R ""'; do # -R sem valor ou vazio
     outro BLOQ "gh pr merge $c" '' "$vale" "$vale"
 done
 GH_FALHA_OUTRO=1 outro BLOQ 'gh pr merge -R o/r 5' 'o/r|5' "$vale" "$vale"
 if json 'gh pr merge -R o/r 5' | GH_FALHA_OUTRO=1 bash "$raiz/hooks/exige-auditoria.sh" 2>&1 | grep -q 'não consegui ler o PR'; then ok "mensagem de falha do gh com -R"; else ruim "mensagem de falha do gh com -R"; fi
-# Continuação de linha, como chega no JSON.
-printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"gh pr merge 5 \\\\\\n  -R o/r"}}' "$repo" \
-    | GH_JSON=$nada GH_JSON_OUTRO=$vale bash "$raiz/hooks/exige-auditoria.sh" 2>/dev/null
-if [ $? = 0 ] && [ "$(cat "$tmp/gh-alvo")" = 'o/r|5' ]; then ok "LIVRE: -R na linha de continuação"; else ruim "-R na linha de continuação"; fi
 
 # Merge local na base vale pelo segundo pai auditado.
 aprova "$sha" PARCIAL

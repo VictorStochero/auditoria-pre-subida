@@ -62,12 +62,12 @@ Reprovou: corrija, commite e rode de novo, qualquer que seja a prioridade dos ac
 |---|---|
 | `gh pr create` | veredito APROVADO do `HEAD` (ou do `--head`) |
 | `gh pr merge` | veredito local do head do PR, ou a linha `auditoria-pre-subida: APROVADO <sha>` no corpo de PR que não é de fork, ou em comentário de dono, membro ou colaborador (merge feito em outra máquina) |
-| `gh pr merge --auto` | sempre barrado: mescla depois commits que ninguém auditou (`--disable-auto` passa). O texto entre aspas de `--body` e `--subject` não conta como opção. Limites: em texto com `$` ou crase, citar `--auto` também barra, e citar `--disable-auto` pula a conferência; `--auto=1` e outras grafias raras passam |
+| `gh pr merge --auto` | sempre barrado: mescla depois commits que ninguém auditou (`--disable-auto` passa). Limites: citar `--auto` no `--body` do próprio merge também barra, e citar ali `--disable-auto` pula a conferência; `--auto=1` e outras grafias raras passam |
 | `git push` para branch base | veredito do commit enviado, ou commit que já está no remoto; merge local vale pelo segundo pai aprovado se o primeiro já estiver no remoto (ou passar pela mesma regra) |
 
 O marcador tem de começar a linha (vale com marcador de lista, negrito ou crase); linha citada (`>`) ou no meio de frase não vale. Em PR de fork, ele vai em comentário de quem tem vínculo com o repositório. Limites: dentro de bloco de código de quem tem vínculo, a linha vale; `MEMBER` é vínculo com a organização e não garante escrita no repositório.
 
-Com `-R`/`--repo` (ou `GH_REPO=` no próprio comando), o `gh pr merge` é conferido no PR do repositório indicado; a ativação continua sendo a da pasta. Junto de `-R`, texto com `$` ou crase em `--body` ou `--subject` barra: use `--body-file`. `-R "$VAR"` também barra, porque o hook não expande variável. Limites: `export GH_REPO` e `gh pr -R dono/repo merge` não são vistos; `-R` citado num comentário `#` depois do comando vale como opção.
+Com `-R`/`--repo` (ou `GH_REPO=` no próprio comando), o `gh pr merge` é conferido no PR do repositório indicado; ponha o `-R` antes de `--body`/`--subject`, porque depois deles barra. Limites: a ativação é a da pasta; `-R` na linha continuada com `\` ou depois de texto com `;`, `|`, `&` ou parênteses não é visto, nem `export GH_REPO` e `gh pr -R dono/repo merge`; `-R "$VAR"` barra.
 
 Só em repositório ativado (acima). `VEREDITO: PARCIAL` não vale como aprovado em nenhum deles. Push da sua branch de trabalho é livre. Bases padrão: `main master homologacao desenvolvimento develop production producao staging` e a `origin/HEAD` do repositório. Para trocar, defina `AUDITORIA_BASES` (separadas por espaço) no `env` do `settings.json`.
 

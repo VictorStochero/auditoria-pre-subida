@@ -94,18 +94,21 @@ marcador='(.headRefOid | strings | select(test("^[0-9a-f]{40}$"))) as $s
    else "nenhum" end) + " " + $s'
 confere_pr_merge() { # dir args...
     local dir=$1; shift
-    local a alvo="" pula=0 auto=0 repo=$gh_repo le_repo=0
+    local a alvo="" pula=0 auto=0 repo=$gh_repo le_repo=0 texto=0
     for a in "$@"; do
-        if [ $pula = 1 ]; then pula=0; continue; fi
         if [ $le_repo = 1 ]; then repo=$a; le_repo=0; continue; fi
+        # as aspas já saíram: depois de um texto, -R pode ser parte dele (e vem antes do pula por causa de --body "")
         if [[ $a =~ ^(-[dmrs]*R|--repo)(=?)(.*)$ ]]; then
+            [ $texto = 0 ] || bloqueia "gh pr merge com -R depois de --body/--subject: ponha o -R antes do texto ou use --body-file."
             repo=${BASH_REMATCH[3]}
-            [ -n "$repo${BASH_REMATCH[2]}" ] || le_repo=1
-            [ -n "$repo" ] || [ $le_repo = 1 ] || bloqueia "gh pr merge com --repo vazio."
+            [ -n "${BASH_REMATCH[2]}$repo" ] || le_repo=1
+            [ -n "$repo" ] || [ $le_repo = 1 ] || bloqueia "gh pr merge com -R sem valor."
             continue
         fi
+        if [ $pula = 1 ]; then pula=0; continue; fi
+        [[ $a =~ ^(--(body|subject)(=|$)|-[dmrs]*[bt]) ]] && texto=1
         case "$a" in
-            -t|--subject|-b|--body|-F|--body-file|-A|--match-head-commit|--author-email) pula=1 ;;
+            -t|--subject|-b|--body|-F|--body-file|--match-head-commit|--author-email) pula=1 ;;
             --disable-auto) return 0 ;; # desligar não mescla nada
             --auto|--auto=true) auto=1 ;;
             -*) ;;
@@ -114,7 +117,6 @@ confere_pr_merge() { # dir args...
     done
     [ $auto = 0 ] || bloqueia "gh pr merge --auto mescla depois commits que ninguém auditou; mescle sem --auto."
     [ $le_repo = 0 ] || bloqueia "gh pr merge com -R sem valor."
-    [ $texto_solto = 0 ] || bloqueia "gh pr merge com -R e texto que o hook não separa do comando; use --body-file."
     local info estado sha motivo=""
     info=$(cd "$dir" 2>/dev/null && gh pr view $alvo ${repo:+"--repo=$repo"} --json headRefOid,isCrossRepository,body,comments --jq "$marcador" 2>/dev/null) \
         || bloqueia "não consegui ler o PR pelo gh para conferir a auditoria."
@@ -126,37 +128,12 @@ confere_pr_merge() { # dir args...
     bloqueia "gh pr merge com ${sha:0:9} sem auditoria aprovada (nem local, nem marcador no PR).$motivo"
 }
 
-# Troca por x o valor entre aspas de --body/--subject: não é opção nem separa comando. As aspas são lidas em
-# pares, da esquerda para a direita; texto duplo com $ ou crase fica, porque pode executar comando.
-esconde_texto() {
-    awk '{
-        s = $0; o = ""
-        while (match(s, /\\.|"([^"\\]|\\.)*"|\047[^\047]*\047/)) {
-            o = o substr(s, 1, RSTART - 1); q = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
-            t = q; gsub(/\\./, "", t)
-            if (q != "\\n" && !(t ~ /^"/ && t ~ /[$`]/) &&
-                o ~ /(^|[ \t])((--body|--subject)([ \t]+|=)|-[dmrs]*[bt][ \t]*=?)[^ \t;&|()<>"\047\\]*$/) q = "x"
-            o = o q
-        }
-        print o s
-    }'
-}
-texto_solto=0 linha=$cmd
-if printf '%s' "$cmd" | grep -qE 'gh(\.exe)?[[:space:]]+pr[[:space:]]+merge'; then
-    linha=$(printf '%s\n' "$cmd" | sed -E 's/\\\\n/ /g' | esconde_texto) # junta a linha continuada
-    printf '%s' "$linha" | grep -qE '(^|[[:space:]])((--body|--subject)([[:space:]]+|=)|-[dmrs]*[bt][[:space:]]*=?)[^[:space:]]*["'\''`$]' \
-        && printf '%s' "$linha" | grep -qE '(^|[[:space:]])(-[dmrs]*R|--repo)' && texto_solto=1
-fi
-
 set -f
 while IFS= read -r seg; do
     # shellcheck disable=SC2086
     set -- $seg
     gh_repo=""
-    while [ $# -gt 0 ] && [[ $1 == *=* && $1 != -* ]]; do
-        case "$1" in GH_REPO=*) gh_repo=${1#GH_REPO=} ;; esac
-        shift
-    done
+    while [ $# -gt 0 ] && [[ $1 == *=* && $1 != -* ]]; do [[ $1 != GH_REPO=* ]] || gh_repo=${1#GH_REPO=}; shift; done
     [ $# -gt 0 ] || continue
     prog=${1##*[/\\]}; prog=${prog%.exe}; shift
     dir=$wd
@@ -189,5 +166,5 @@ while IFS= read -r seg; do
             esac
             ;;
     esac
-done < <(printf '%s\n' "$linha" | sed -E 's/\\n/\n/g; s/(&&|\|\||;|\||\(|\))/\n/g; s/["'"'"']//g')
+done < <(printf '%s\n' "$cmd" | sed -E 's/\\n/\n/g; s/(&&|\|\||;|\||\(|\))/\n/g; s/["'"'"']//g')
 exit 0
