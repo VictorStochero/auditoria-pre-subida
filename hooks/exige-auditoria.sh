@@ -3,7 +3,7 @@
 # Copiado para <git-common-dir>/auditoria/pre-push, é também o gancho que o git roda no envio.
 # Só age em repositório com o arquivo .auditoria-pre-subida na raiz ou numa base de qualquer remoto.
 # push de pessoa no terminal não pode depender de mais nada daqui
-[ "${0##*/}" != pre-push ] || [ -n "$CLAUDECODE" ] || exit 0
+[ "${0##*/}" != pre-push ] || [ -n "$CLAUDE_CODE_CHILD_SESSION" ] || exit 0
 set -f
 
 bloqueia() {
@@ -54,7 +54,7 @@ gancho() { # remoto; entrada: <ref local> <sha local> <ref remota> <sha remoto>
 [ "${0##*/}" != pre-push ] || gancho "$@"
 
 # o que se cola num pre-push alheio; a entrada é devolvida a quem também a lê (git-lfs)
-linhas='if [ -n "${CLAUDECODE:-}" ]; then
+linhas='if [ -n "${CLAUDE_CODE_CHILD_SESSION:-}" ]; then
     refs=$(cat)
     echo "$refs" | bash "$(git rev-parse --git-common-dir)/auditoria/pre-push" "$@" || exit 1
     exec <<EOF
@@ -77,7 +77,7 @@ instala() { # dir
     h=$hooks/pre-push usado=$hooks/pre-push
     # core.hooksPath é de quem o configurou: ali nada é criado
     if [ ! -e "$h" ] && [ ! -L "$h" ] && ! git -C "$raiz" config core.hooksPath >/dev/null; then
-        printf '%s\n' '#!/bin/sh' '# atalho da auditoria-pre-subida: só age no Claude Code' '[ -n "$CLAUDECODE" ] || exit 0' \
+        printf '%s\n' '#!/bin/sh' '# atalho da auditoria-pre-subida: só age no Claude Code' '[ -n "$CLAUDE_CODE_CHILD_SESSION" ] || exit 0' \
             'exec bash "$(git rev-parse --git-common-dir)/auditoria/pre-push" "$@"' | grava "$h" || return 1
     fi
     # husky: o _/pre-push gerado só chama o ../pre-push do projeto
@@ -246,6 +246,8 @@ while IFS= read -r seg; do
             done
             case "${1:-}" in checkout|switch) trocou=1 ;; esac
             [ "${1:-}" = push ] && ativo "$dir" || continue
+            # Claude Code antigo não põe a marca: o pre-push sairia sem conferir
+            [ -n "$CLAUDE_CODE_CHILD_SESSION" ] || { echo "Subida bloqueada: atualize o Claude Code (2.1.172 ou mais novo): sem isso o pre-push não reconhece o agente." >&2; exit 2; }
             instala "$dir" || { echo "Subida bloqueada: $erro" >&2; exit 2; }
             for a in "$@"; do # o git aceita a opção abreviada
                 [[ $a != --no-v* || --no-verify != "$a"* ]] || bloqueia "push com --no-verify pula o pre-push que confere a auditoria; suba sem essa opção."

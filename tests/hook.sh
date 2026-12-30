@@ -6,8 +6,9 @@ hook=$raiz/hooks/exige-auditoria.sh
 tmp=$(mktemp -d); trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 ok() { echo "ok   $1"; }
 ruim() { echo "FALHA $1"; }
-# sem CLAUDECODE, o git daqui é o de uma pessoa; nada da configuração da máquina entra
-unset CLAUDECODE AUDITORIA_BASES
+# sem as marcas, o git daqui é o de uma pessoa (a suíte também roda de dentro do Claude Code); nada da máquina entra
+unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION AUDITORIA_BASES
+trava() { CLAUDE_CODE_CHILD_SESSION=1 bash "$hook"; } # o PreToolUse como o Claude Code o chama
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
@@ -65,7 +66,7 @@ json() { # comando [cwd]
 }
 confere() { # esperado(BLOQ|LIVRE) comando [cwd]
     local r=LIVRE
-    json "$2" "${3:-}" | bash "$hook" 2>/dev/null; [ $? = 2 ] && r=BLOQ
+    json "$2" "${3:-}" | trava 2>/dev/null; [ $? = 2 ] && r=BLOQ
     if [ "$r" = "$1" ]; then ok "$1: $2"; else ruim "esperado $1, veio $r: $2"; fi
 }
 aprova() { mkdir -p "$repo/.git/auditoria/$1"; echo "VEREDITO: $2" > "$repo/.git/auditoria/$1/veredito.md"; }
@@ -141,7 +142,7 @@ pr() { # fork(true|false) corpo [associação comentário]...
 }
 marca() { # esperado rótulo json [comando]
     local r=LIVRE
-    json "${4:-gh pr merge 12}" | GH_JSON=$3 bash "$raiz/hooks/exige-auditoria.sh" 2>/dev/null; [ $? = 2 ] && r=BLOQ
+    json "${4:-gh pr merge 12}" | GH_JSON=$3 trava 2>/dev/null; [ $? = 2 ] && r=BLOQ
     if [ "$r" = "$1" ]; then ok "$1: $2"; else ruim "esperado $1, veio $r: $2"; fi
 }
 marca LIVRE 'corpo, PR do próprio repositório' "$(pr false "$m")"
@@ -238,7 +239,7 @@ if json 'gh pr merge -R o/r 5' | GH_FALHA_OUTRO=1 bash "$raiz/hooks/exige-audito
 # Alvo: só vale o que vem antes do texto. O gh aprovaria ($vale): quem barra é o hook.
 motivo() { # trecho-do-motivo comando
     local s
-    s=$(json "$2" | GH_JSON=$vale bash "$raiz/hooks/exige-auditoria.sh" 2>&1)
+    s=$(json "$2" | GH_JSON=$vale trava 2>&1)
     if [ $? = 2 ] && [[ $s == *"$1"* ]]; then ok "BLOQ ($1): $2"; else ruim "sem o motivo '$1': $2"; fi
 }
 semalvo() { # argumentos do merge: barra pedindo o número, sem chamar o gh
@@ -352,7 +353,7 @@ GH_CRU=$'vale\n' marca BLOQ 'gh devolve linha sem o sha' "$vale"
 rapido() { # exit-esperado rótulo comando
     local j r i
     j=$(json "$3"); i=$SECONDS
-    printf '%s' "$j" | GH_JSON=$nada bash "$raiz/hooks/exige-auditoria.sh" 2>/dev/null; r=$?
+    printf '%s' "$j" | GH_JSON=$nada trava 2>/dev/null; r=$?
     if [ $r = "$1" ] && (( SECONDS - i < 5 )); then ok "$2"; else ruim "$2: exit $r em $((SECONDS - i)) s"; fi
 }
 longo=$(printf 'palavra com acentuação %.0s' {1..4000})
@@ -471,12 +472,12 @@ aprova_em() { # ref [veredito]
     echo "VEREDITO: ${2:-APROVADO}" > "$r/.git/auditoria/$s/veredito.md"
 }
 refs() { git -C "$b" for-each-ref; }
-instalado() { json "git push" "$pasta" | bash "$hook" 2>/dev/null; }
+instalado() { json "git push" "$pasta" | trava 2>/dev/null; }
 # o agente: passa pelo PreToolUse e, liberado, o comando roda de verdade
 envia() { # esperado(barra|sobe|nada) comando
     local antes rc=0 visto
     antes=$(refs)
-    if json "$2" "$pasta" | bash "$hook" 2>"$c/erro"; then (cd "$pasta" && CLAUDECODE=1 bash -c "$2") >"$c/saida" 2>>"$c/erro" || rc=$?; fi
+    if json "$2" "$pasta" | trava 2>"$c/erro"; then (cd "$pasta" && CLAUDE_CODE_CHILD_SESSION=1 bash -c "$2") >"$c/saida" 2>>"$c/erro" || rc=$?; fi
     if [ "$antes" != "$(refs)" ]; then visto=sobe
     elif grep -q 'Subida bloqueada' "$c/erro" "$c/saida" 2>/dev/null; then visto=barra
     elif [ $rc = 0 ]; then visto=nada
@@ -590,7 +591,7 @@ for c_ in 'cd ../repo && git push origin HEAD:main' 'cd ../repo && git -C . push
     'if cd ../repo; then git push origin HEAD:main; fi' 'bash -c "cd ../repo && git push origin HEAD:main"'; do
     par fora "$c_"
 done
-novo; fora; json 'Set-Location -Path ../repo; git push origin HEAD:main' "$pasta" | bash "$hook"
+novo; fora; json 'Set-Location -Path ../repo; git push origin HEAD:main' "$pasta" | trava
 if [ -x "$r/.git/hooks/pre-push" ]; then ok 'Set-Location instala na pasta trocada'; else ruim 'Set-Location não instalou'; fi
 
 # --no-verify pularia o gancho.
@@ -601,7 +602,7 @@ for c_ in 'git push --no-verify -u origin feat/x' 'git push -u origin feat/x --n
 done
 sozinho sobe na_branch 'git commit --no-verify -q --allow-empty -m x && git push -u origin feat/x'
 
-# Pessoa no terminal (sem CLAUDECODE) nunca é afetada, nem com a trava apagada; o agente sem o script é recusado.
+# Pessoa no terminal (sem a marca do agente) nunca é afetada, nem com a trava apagada; o agente sem o script é recusado.
 pessoa() { # rótulo
     if (cd "$r" && git push -q origin HEAD:main) 2>"$c/erro"; then ok "$1"; else ruim "$1: $(cat "$c/erro")"; fi
 }
@@ -609,7 +610,23 @@ novo; instalado; pessoa 'pessoa envia com o gancho instalado'
 novo; instalado; rm -rf "$r/.git/auditoria"; pessoa 'pessoa envia sem <common>/auditoria'
 novo; instalado; rm "$r/.git/auditoria/pre-push"
 antes=$(refs)
-if ! (cd "$r" && CLAUDECODE=1 git push -q origin HEAD:main) 2>/dev/null && [ "$antes" = "$(refs)" ]; then ok 'agente sem o script é recusado'; else ruim 'agente sem o script passou'; fi
+if ! (cd "$r" && CLAUDE_CODE_CHILD_SESSION=1 git push -q origin HEAD:main) 2>/dev/null && [ "$antes" = "$(refs)" ]; then ok 'agente sem o script é recusado'; else ruim 'agente sem o script passou'; fi
+# O terminal integrado de IDE tem CLAUDECODE e não é o agente.
+novo; instalado; CLAUDECODE=1 pessoa 'terminal de IDE (só CLAUDECODE) envia'
+# Claude Code sem a marca: o pre-push não reconheceria o agente, então o PreToolUse barra o push. O gh não muda.
+sem_marca() { # esperado(BLOQ|LIVRE) comando [motivo]
+    local v=LIVRE
+    json "$2" "$pasta" | CLAUDECODE=1 bash "$hook" 2>"$c/erro"; [ $? = 2 ] && v=BLOQ
+    if [ "$v" = "$1" ] && { [ -z "${3:-}" ] || grep -qF "$3" "$c/erro"; }; then ok "sem a marca, $1: $2"; else ruim "sem a marca, esperado $1, veio $v: $2 :: $(cat "$c/erro")"; fi
+}
+novo
+for c_ in 'git push' 'git push -u origin feat/x' 'cd . && git push origin HEAD:main' 'bash -c "git push origin HEAD:main"'; do
+    sem_marca BLOQ "$c_" 'atualize o Claude Code (2.1.172 ou mais novo)'
+done
+sem_marca LIVRE 'git commit -m "explica o git push"'
+sem_marca BLOQ 'gh pr merge 12' 'sem auditoria aprovada'
+aprova_em HEAD; sem_marca LIVRE 'gh pr merge 12'
+novo; desligada; sem_marca LIVRE 'git push origin HEAD:main'
 
 # Instalação: atualiza o script, não deixa resto e não troca o que já está lá.
 novo; instalado; echo velho > "$r/.git/auditoria/pre-push"; instalado
@@ -639,6 +656,8 @@ alheio() { # rótulo preparo arquivo-do-gancho
     cola "$h"
     envia barra 'git push origin HEAD:main'
     if cmp -s "$h" "$c/antes"; then ok "$1: intacto com as linhas"; else ruim "$1: a trava mexeu no arquivo"; fi
+    # o dry-run também roda o pre-push, sem gastar o caso seguinte
+    if (cd "$r" && CLAUDECODE=1 git push -q --dry-run origin HEAD:main) 2>"$c/erro"; then ok "$1: as linhas ignoram o terminal de IDE"; else ruim "$1: terminal de IDE barrado: $(cat "$c/erro")"; fi
     aprova_em HEAD
     envia sobe 'git push origin HEAD:main'
     if grep -q refs/heads/main "$r/.git/lido"; then ok "$1: a entrada chega a quem já lia"; else ruim "$1: entrada perdida"; fi

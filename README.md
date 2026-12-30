@@ -11,7 +11,7 @@ Funciona em qualquer projeto (Laravel, Python, JS/TS), só com o Claude Code. N�
 /plugin install auditoria-pre-subida@stochero
 ```
 
-Requisitos: `git` ≥ 2.31, `bash` (no Windows, o do Git for Windows) e `gh` autenticado para PR e merge.
+Requisitos: Claude Code ≥ 2.1.172, `git` ≥ 2.31, `bash` (no Windows, o do Git for Windows) e `gh` autenticado para PR e merge.
 
 ## Ativar num projeto
 
@@ -77,7 +77,7 @@ Quem confere é o `pre-push` do git, que recebe do próprio git o remoto, a bran
 - `<git-common-dir>/auditoria/pre-push`: a trava;
 - `.git/hooks/pre-push`: um atalho para ela. Worktrees compartilham os dois.
 
-O gancho só age com `CLAUDECODE` no ambiente, que o Claude Code define. Num terminal sem a variável, o push não muda; as exceções estão nos limites. Ele também roda no `--dry-run`, que por isso é barrado igual.
+O gancho só age com `CLAUDE_CODE_CHILD_SESSION` no ambiente, que o Claude Code põe no que as ferramentas e os hooks dele abrem. O push de pessoa num terminal, inclusive o integrado das extensões de IDE, não muda. Em Claude Code anterior à 2.1.172 a variável não existe, e o push do agente é barrado com o aviso para atualizar. O gancho também roda no `--dry-run`, que por isso é barrado igual.
 
 **Já existe um `pre-push`** (git-lfs, husky, `core.hooksPath`): a trava não mexe nele. Ela barra o push do agente e mostra as linhas a colar. Elas vão logo depois do `#!`, antes de qualquer linha que leia a entrada, e o arquivo precisa ser executável. No husky, o arquivo é o `.husky/pre-push`. Num gancho versionado, as linhas valem para todo o time: quem usa o Claude Code sem o plugin terá o push recusado.
 
@@ -88,8 +88,9 @@ Ferramenta que instala gancho depois (`git lfs install`, lefthook, pre-commit) p
 Limites do envio:
 
 - `git -c core.hooksPath=…`, `git config core.hooksPath` no mesmo comando, `git send-pack` e `gh api` não passam pelo gancho; `HUSKY=0` pula o do husky.
-- Sem `CLAUDECODE` o gancho não age: `sudo`, `env -i`, `env -u CLAUDECODE` e `CLAUDECODE= git push` passam. `AUDITORIA_BASES=… git push` na própria linha troca as bases.
-- Contam como agente: um terminal aberto de dentro do Claude Code, que herda a variável, e o terminal integrado das extensões de IDE do Claude Code, que também a define. O comando com `!` deve contar igual, mas a documentação não diz e não foi testado.
+- Sem `CLAUDE_CODE_CHILD_SESSION` o gancho não age: `sudo`, `env -i`, `env -u CLAUDE_CODE_CHILD_SESSION` e `CLAUDE_CODE_CHILD_SESSION= git push` passam. `AUDITORIA_BASES=… git push` na própria linha troca as bases.
+- O push dentro de um tmux que já estava aberto antes não tem a marca e passa.
+- Um terminal aberto de dentro do Claude Code herda a variável e conta como agente. Quanto ao comando com `!`, a documentação não diz se recebe a variável, e não foi testado.
 - O primeiro push de um repositório sem o gancho passa se o hook não descobrir a pasta: clone novo acessado por `cd` com variável ou pasta com espaço, `git clone … && cd … && git push`, ou push feito por dentro de um script.
 - Com `pre-push` alheio e com `--no-verify`, o push é achado pelo texto: lançador fora da lista abaixo, `timeout "$T"` ou `--git-dir <pasta>` escapam, `--no-verify` vindo de variável ou do `xargs` também, e linha de heredoc ou de mensagem que começa pelo push conta como push.
 - Commit que já está numa base do remoto sobe, mesmo que o push recue a branch.
