@@ -384,6 +384,61 @@ confere LIVRE 'git commit --allow-empty -m "barra gh pr merge --auto"'
 if json 'gh pr merge 12 --auto' | bash "$raiz/hooks/exige-auditoria.sh" 2>&1 | grep -q 'ninguém auditou'; then ok "motivo do bloqueio"; else ruim "motivo do bloqueio"; fi
 rm -rf "$repo/.git/auditoria"
 confere LIVRE 'gh pr merge 12 --disable-auto'
+
+# Casos da reprovação do 542df82 e do plano. Sem aprovação barra; com o HEAD aprovado, libera.
+mkdir -p "$repo/sub2" "$tmp/fora"
+git -C "$repo" checkout -q feat/x
+touch "$repo/.auditoria-pre-subida"
+head=$(git -C "$repo" rev-parse HEAD)
+nada=$(jq -nc --arg s "$head" '{headRefOid:$s,isCrossRepository:false,body:"",comments:[]}')
+vale=$(jq -nc --arg s "$head" '{headRefOid:$s,isCrossRepository:false,body:("auditoria-pre-subida: APROVADO "+$s),comments:[]}')
+# cd de outro shell, com variável ou entre parênteses não muda a pasta do resto.
+for c in 'bash -c "cd ../fora && make" && gh pr merge 12 --squash' 'sudo bash -c "cd /tmp && ls"; gh pr merge 12' \
+    'timeout 300 bash -c "cd ../fora && make"; gh pr merge 12' 'if cd "$DIR"; then make; fi; gh pr merge 12' \
+    'for d in a b; do cd $d; done; gh pr merge 12' 'cd "$(git rev-parse --show-toplevel)" && gh pr merge 12' 'cd "$REPO" && gh pr merge 12 --squash' \
+    'cd $env:DIR; gh pr merge 12' 'cd nao-existe && gh pr merge 12' '(cd ../fora && make) && gh pr merge 12' \
+    'x=$(cd ../fora && pwd); gh pr merge 12' 'MSG="a b" gh pr merge 12' "MSG='a b' gh pr merge 12" 'env MSG="a b" gh pr merge 12' \
+    'out="$(gh pr merge 12 --squash)"' 'try { gh pr merge 12 } catch { echo x }' 'try { echo a } catch { gh pr merge 12 }' \
+    'try { echo a } finally { gh pr merge 12 }' 'if ($x) {\n  echo a\n} else { gh pr merge 12 }' 'if ($x) { echo a } else { gh pr merge 12 }' \
+    'gh pr checkout 12 && gh pr merge 12 --squash' 'git switch feat/x && gh pr merge 12'; do
+    intro "$c"
+done
+while IFS= read -r c; do
+    confere BLOQ "$c"
+done <<'FIM'
+bash -c "cd ../fora && make" && gh pr create --fill
+while read d; do cd "$d"; done < l; gh pr create --fill
+gh pr create --head "$(git branch --show-current)" --fill
+gh pr create --head "$BRANCH" --fill
+gh pr create --body "use a opção --head nova"
+gh pr create --head dono:feat/x --fill
+gh pr create -H dono:nao-existe --fill
+gh pr new --fill
+git commit -m x && gh pr new --fill
+(cd ../fora && true) && gh pr create --fill
+FIM
+confere LIVRE '(cd ../fora && gh pr merge 12)'
+confere LIVRE 'cd ../fora && gh pr merge 12'
+confere LIVRE 'cd ../fora && (cd ../repo && true) && gh pr merge 12'
+aprova "$head" APROVADO
+for c in 'gh pr create --head "$BRANCH" --fill' 'gh pr create --head dono:feat/x --fill' 'gh pr new --fill'; do confere LIVRE "$c"; done
+rm -rf "$repo/.git/auditoria"
+# head de outra branch, escrito como dono:branch, é o conferido.
+git -C "$repo" branch outra main
+aprova "$(git -C "$repo" rev-parse outra)" APROVADO
+confere LIVRE 'gh pr create --head dono:outra --fill'
+confere BLOQ 'gh pr create --head dono:feat/x --fill'
+rm -rf "$repo/.git/auditoria"
+# Depois de trocar de branch, o merge sem número conferiria o PR errado.
+for c in 'gh pr checkout 12 && gh pr merge --squash' 'git checkout feat/x && gh pr merge --squash' 'git switch feat/x; gh pr merge' \
+    'git -C . checkout feat/x && gh pr merge'; do
+    rm -f "$tmp/gh-alvo"
+    motivo 'trocar de branch' "$c"
+    [ ! -e "$tmp/gh-alvo" ] || ruim "chamou o gh: $c"
+done
+outro LIVRE 'gh pr checkout 12 && gh pr merge 12 --squash' '|12' "$vale" "$nada"
+outro LIVRE 'gh pr merge --squash && git checkout main' '|' "$vale" "$nada"
+if grep -q '<<<' "$hook"; then ruim 'há <<< no hook: com o disco cheio ele falha e libera'; else ok 'hook sem <<<'; fi
 }
 
 grupo_lento() {

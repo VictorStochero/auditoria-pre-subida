@@ -36,9 +36,7 @@ bases() { # dir
     echo "${AUDITORIA_BASES:-main master homologacao desenvolvimento develop production producao staging} ${padrao#origin/}"
 }
 eh_base() { # branch dir
-    local b
-    for b in $(bases "$2"); do [ "$1" = "$b" ] && return 0; done
-    return 1
+    local b; for b in $(bases "$2"); do [ "$1" = "$b" ] && return 0; done; return 1
 }
 gancho() { # remoto; entrada: <ref local> <sha local> <ref remota> <sha remoto>
     local sha ref antigo b
@@ -90,11 +88,7 @@ $linhas"
     return 1
 }
 caminho() { # base destino → $alvo
-    case "$2" in
-        /*|[A-Za-z]:*) alvo=$2 ;;
-        \~*) alvo=$HOME${2#\~} ;;
-        *) alvo=$1/$2 ;;
-    esac
+    case "$2" in /*|[A-Za-z]:*) alvo=$2 ;; \~*) alvo=$HOME${2#\~} ;; *) alvo=$1/$2 ;; esac
 }
 
 SECONDS=0
@@ -105,23 +99,24 @@ cmd=$(printf '%s' "$in" | grep -oE '"command"[[:space:]]*:[[:space:]]*"([^"\\]|\
 # \n, \r e \t do JSON colariam uma letra antes do gh no começo da linha
 menciona() { printf '%s' "$cmd" | sed -E 's/\\[nrt]/ /g' | grep -qE "(^|[^[:alnum:]_-])($1)([^[:alnum:]_-]|\$)"; }
 envia=0; menciona 'git(\.exe)?([[:space:]].*)?[[:space:]]push' && envia=1
-[ $envia = 1 ] || menciona 'gh(\.exe)?[[:space:]]+pr[[:space:]]+(create|merge)' || exit 0
+[ $envia = 1 ] || menciona 'gh(\.exe)?[[:space:]]+pr[[:space:]]+(create|new|merge)' || exit 0
 wd=$(printf '%s' "$in" | grep -oE '"cwd"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | head -1 \
     | sed -E 's/^"cwd"[[:space:]]*:[[:space:]]*"//; s/"$//; s/\\\\/\//g')
 [ -n "$wd" ] || wd=$PWD
 [ $envia = 0 ] || instala "$wd"
 
 # o que vem depois do trecho atual; ${norm#*"$seg"} leva dezenas de segundos em comando longo, e o hook morto não bloqueia
-depois() { printf '\n'; tail -n +$((trecho + 1)) <<<"$norm"; }
+depois() { printf '\n'; printf '%s\n' "$norm" | tail -n +$((trecho + 1)); } # sem here-string: com o disco cheio ela falha e libera
 
 confere_pr_create() { # dir args...
-    local dir=$1; shift
-    local a head="" prox=0
+    local dir=$1 a head="" prox=0 sha; shift
     for a in "$@"; do
         [ $prox = 1 ] && { head=$a; prox=0; continue; }
         case "$a" in -H|--head) prox=1 ;; --head=*) head=${a#--head=} ;; esac
     done
-    local sha; sha=$(git -C "$dir" rev-parse -q --verify "${head:-HEAD}^{commit}" 2>/dev/null) || return 0
+    # dono:branch é a branch; head que não se resolve ($( ), $VAR, texto do --body) confere o HEAD
+    sha=$(git -C "$dir" rev-parse -q --verify "${head##*:}^{commit}" 2>/dev/null) ||
+        sha=$(git -C "$dir" rev-parse -q --verify "HEAD^{commit}" 2>/dev/null) || return 0
     aprovado "$dir" "$sha" || bloqueia "gh pr create com ${sha:0:9} sem auditoria aprovada."
 }
 # --jq do gh (regex de Go): sai "<vale|recusado|nenhum> <head>"; nenhum texto do PR chega à saída.
@@ -168,6 +163,8 @@ confere_pr_merge() { # dir args...
     [ $le_repo = 0 ] || bloqueia "gh pr merge com -R sem valor."
     [ $texto = 0 ] || [ $com_r = 1 ] || [[ ! $(depois) =~ (^|[[:space:]])(-[dmrs]*R|--repo([=[:space:]]|$)) ]] || bloqueia "$repo_tarde"
     [ $texto = 0 ] || [ -n "$alvo" ] || bloqueia "gh pr merge com opção com valor, comentário, variável ou corte sem o PR antes: ponha o número do PR logo depois de 'merge'."
+    # o gh pr view daqui leria o PR da branch de antes da troca
+    [ $trocou = 0 ] || [ -n "$alvo" ] || bloqueia "gh pr merge depois de trocar de branch no mesmo comando: ponha o número do PR logo depois de 'merge'."
     [ $via_xargs = 0 ] || [[ $alvo =~ ^#?[0-9]+$ ]] || bloqueia "xargs com gh pr merge sem o número do PR no comando: ponha o número logo depois de 'merge'."
     local estado sha motivo="" resta=$((10 - SECONDS)) falha="não consegui ler o PR pelo gh para conferir a auditoria."
     [ $resta -gt 0 ] || bloqueia "$falha"
@@ -188,13 +185,20 @@ norm=$(printf '%s\n' "$cmd" | sed -E 's/\\r\\n/\\n/g; s/(\\n)(\\t)+/\1/g; s/\\n/
     | sed -E -e ':j' -e '/git[[:space:]][^;&|]*push[^;&|]*[[:space:]]\\$/{N; s/\\\n//; bj' -e '}' \
         -e ':s' -e 's/((^|[^[:alnum:]_.-])git[[:space:]][^;&|()]*)\$\([^()]*\)/\1$X/' -e 'ts')
 # "#12" sem aspas depois de espaço é comentário do shell: vira ##12 para a regra de comentário pegar.
-norm=$(printf '%s\n' "$norm" | sed -E 's/(&&|\|\||;|\||\(|\))/\n/g; s/(^|[^<>&])&([^>&]|$)/\1\n\2/g; s/([[:space:]])#([0-9])/\1##\2/g; s/["'"'"']//g')
+# VAR="a b" vira uma palavra só (menos com $( ) dentro, que roda); ( e ) ficam sozinhos para o cd valer só lá dentro.
+valor='"([^"$`]|\$[^("`])*[[:space:]]([^"$`]|\$[^("`])*"|'"'[^']*[[:space:]][^']*'"
+norm=$(printf '%s\n' "$norm" | sed -E "s/(^|[[:space:];&|(])([A-Za-z_][A-Za-z0-9_]*=)($valor)/\\1\\2x/g" \
+    | sed -E 's/\}[[:space:]]*(else|elseif|catch|finally)([[:space:]{(]|$)/\n\1\2/g; s/(&&|\|\||;|\|)/\n/g; s/([()])/\n\1\n/g; s/(^|[^<>&])&([^>&]|$)/\1\n\2/g; s/([[:space:]])#([0-9])/\1##\2/g; s/["'"'"']//g')
 laco='(^|[[:space:]])(for|while|until)([[:space:]]|$)' # "do" é palavra do português: só introduz comando onde há laço
 com_valor='^(-[[:alnum:]]*[ugkshpCDUTnPILdaeo]|--(user|group|signal|kill-after|unset|chdir|max-args|replace|adjustment))$'
 tem_laco=0; [[ $norm =~ $laco ]] && tem_laco=1 # uma vez: por linha, um heredoc longo passa do limite do hook
-trecho=0
+trecho=0 trocou=0 pilha=()
 while IFS= read -r seg; do
     trecho=$((trecho + 1))
+    case $seg in
+        '(') pilha+=("$wd"); continue ;;
+        ')') n=${#pilha[@]}; [ "$n" = 0 ] || { wd=${pilha[n-1]}; unset "pilha[n-1]"; }; continue ;;
+    esac
     # shellcheck disable=SC2086
     set -- ${seg%[[:space:]]\}} # o } que fecha o bloco não é argumento
     gh_repo="" lancado=0 via_xargs=0
@@ -207,7 +211,7 @@ while IFS= read -r seg; do
                 [[ $1 =~ $com_valor && ! ${2:-git} =~ (^-|(^|/)(git|gh)(\.exe)?$) ]] && shift ;;
             *=*) ;;
             *) case ${1##*[/\\]} in
-                   then|else|elif|if|while|until|'!'|'{') ;;
+                   then|else|elif|if|while|until|try|catch|finally|'!'|'{'|'}') ;;
                    do) [ $tem_laco = 1 ] || break ;;
                    xargs) lancado=1 via_xargs=1 ;;
                    time|timeout|env|command|exec|nohup|nice|sudo|bash|sh|zsh|pwsh|powershell|eval) lancado=1 ;;
@@ -240,6 +244,7 @@ while IFS= read -r seg; do
                     *) break ;;
                 esac
             done
+            case "${1:-}" in checkout|switch) trocou=1 ;; esac
             [ "${1:-}" = push ] && ativo "$dir" || continue
             instala "$dir" || { echo "Subida bloqueada: $erro" >&2; exit 2; }
             for a in "$@"; do # o git aceita a opção abreviada
@@ -247,12 +252,13 @@ while IFS= read -r seg; do
             done
             ;;
         gh)
+            [ "${1:-}" != pr ] || [ "${2:-}" != checkout ] || trocou=1
             [ "${1:-}" = pr ] && ativo "$dir" || continue
             case "${2:-}" in
-                create) shift 2; confere_pr_create "$dir" "$@" ;;
+                create|new) shift 2; confere_pr_create "$dir" "$@" ;;
                 merge) shift 2; confere_pr_merge "$dir" "$@" ;;
             esac
             ;;
     esac
-done <<<"$norm"
+done < <(printf '%s\n' "$norm")
 exit 0
