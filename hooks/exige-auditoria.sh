@@ -46,10 +46,15 @@ eh_base() { # branch dir
     for b in $(bases "$2"); do [ "$1" = "$b" ] && return 0; done
     return 1
 }
+# o que vem depois do trecho atual; ${norm#*"$seg"} leva dezenas de segundos em comando longo, e o hook morto não bloqueia
+depois() { printf '\n'; tail -n +$((trecho + 1)) <<<"$norm"; }
 
 confere_push() { # dir args...
     local dir=$1; shift
     local a remoto="" refs=() pula=0 todas=0 tags=0
+    # o que está entre crases não é argumento do push: cada par vira uma crase só
+    # shellcheck disable=SC2046 # set -f ativo
+    [[ $* != *'`'* ]] || set -- $(sed -E 's/`[^`]*`/`/g' <<<"$*")
     for a in "$@"; do
         if [ $pula = 1 ]; then pula=0; continue; fi
         case "$a" in
@@ -60,21 +65,40 @@ confere_push() { # dir args...
             '>'|'>>'|'&>'|'&>>'|[0-9]'>'|[0-9]'>>') pula=1 ;; # redireção: o arquivo vem na palavra seguinte
             [\<\>]*|'&>'*|[0-9]'>'*) ;;
             -*) ;;
-            *) if [ -z "$remoto" ]; then remoto=$a; else refs+=("$a"); fi ;;
+            *) if [ -z "$remoto" ]; then remoto=$a
+               elif [ "$a" = tag ]; then pula=1 tags=1 # "tag <nome>" não é branch
+               else refs+=("$a"); fi ;;
         esac
     done
     # shellcheck disable=SC2207 # set -f ativo e nome de branch sem espaço; mapfile não existe no bash 3.2 do macOS
     [ $todas = 1 ] && refs=($(git -C "$dir" for-each-ref --format='%(refname:short)' refs/heads))
     [ ${#refs[@]} = 0 ] && [ $tags = 0 ] && refs=("$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null)")
-    local r src dst sha
+    # $( ) antes do ":" parte o refspec: o destino vem colado no ")", no começo de um trecho adiante
+    local b re resto ult=$((${#refs[@]} - 1))
+    if [ $ult -ge 0 ] && [[ ${refs[ult]} == *\$ && ${refs[ult]} != *:* ]]; then
+        resto=$(depois)
+        for b in $(bases "$dir"); do
+            re=$'\n''[^[:space:]:]*:(refs/heads/)?'"$b"'([[:space:]]|$)'
+            [[ $resto =~ $re ]] && { refs[ult]+=:$b; break; }
+        done
+    fi
+    local r src dst sha atual
+    atual=$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null)
     for r in "${refs[@]}"; do
-        r=${r#+}; src=${r%%:*}; dst=${r#*:}
-        # variável, $( ) ou crase: não dá para saber o que é, então conta como a branch atual
-        [[ $src != *[\$\`]* ]] || src=HEAD
-        [[ $dst != *[\$\`]* ]] || dst=HEAD
+        r=${r#+}
+        # variável, $( ) e crase viram *: não dá para saber o que são
+        [[ $r != *[\$\`]* ]] || r=$(printf '%s' "$r" | sed -E -e ':a' -e 's/\$\{[^{}]*\}/*/' -e 'ta' -e 's/\$([[:alnum:]_]+|[@*#?!])?|`[^:]*/*/g')
+        src=${r%%:*}; dst=${r#*:}
         dst=${dst#refs/heads/}
-        case "$dst" in HEAD|@) dst=$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null) ;; esac
+        # destino com * conta como a branch atual só se ela couber no nome
+        # shellcheck disable=SC2053
+        [[ $dst != *\** ]] || [[ $atual != $dst ]] || dst=$atual
+        case "$dst" in HEAD|@) dst=$atual ;; esac
         eh_base "$dst" "$dir" || continue
+        if [[ $src == *\** ]]; then
+            [[ $r != *:* ]] || bloqueia "push em '$dst' com origem que não dá para saber (variável, \$(…) ou crase): escreva a branch ou o commit por extenso."
+            src=HEAD
+        fi
         sha=$(git -C "$dir" rev-parse -q --verify "${src:-HEAD}^{commit}" 2>/dev/null) || continue
         aprovado_ou_merge "$dir" "$sha" "refs/remotes/${remoto:-origin}/$dst" || bloqueia "push direto em '$dst' com ${sha:0:9} sem auditoria aprovada."
     done
@@ -131,7 +155,7 @@ confere_pr_merge() { # dir args...
     [ $texto = 0 ] || [[ ! $norm =~ (^|[[:space:]])--auto(=true)?([[:space:]]|$) ]] || auto=1
     [ $auto = 0 ] || bloqueia "gh pr merge --auto mescla depois commits que ninguém auditou; mescle sem --auto."
     [ $le_repo = 0 ] || bloqueia "gh pr merge com -R sem valor."
-    [ $texto = 0 ] || [ $com_r = 1 ] || [[ ! ${norm#*"$seg"} =~ (^|[[:space:]])(-[dmrs]*R|--repo([=[:space:]]|$)) ]] || bloqueia "$repo_tarde"
+    [ $texto = 0 ] || [ $com_r = 1 ] || [[ ! $(depois) =~ (^|[[:space:]])(-[dmrs]*R|--repo([=[:space:]]|$)) ]] || bloqueia "$repo_tarde"
     [ $texto = 0 ] || [ -n "$alvo" ] || bloqueia "gh pr merge com opção com valor, comentário, variável ou corte sem o PR antes: ponha o número do PR logo depois de 'merge'."
     [ $via_xargs = 0 ] || [[ $alvo =~ ^#?[0-9]+$ ]] || bloqueia "xargs com gh pr merge sem o número do PR no comando: ponha o número logo depois de 'merge'."
     local estado sha motivo="" resta=$((10 - SECONDS)) falha="não consegui ler o PR pelo gh para conferir a auditoria."
@@ -153,7 +177,10 @@ set -f
 norm=$(printf '%s\n' "$cmd" | sed -E 's/\\r\\n/\\n/g; s/(\\n)(\\t)+/\1/g; s/\\n/\n/g; s/(&&|\|\||;|\||\(|\))/\n/g; s/(^|[^<>&])&([^>&]|$)/\1\n\2/g; s/([[:space:]])#([0-9])/\1##\2/g; s/["'"'"']//g')
 laco='(^|[[:space:]])(for|while|until)([[:space:]]|$)' # "do" é palavra do português: só introduz comando onde há laço
 com_valor='^(-[[:alnum:]]*[ugkshpCDUTnPILdaeo]|--(user|group|signal|kill-after|unset|chdir|max-args|replace|adjustment))$'
+tem_laco=0; [[ $norm =~ $laco ]] && tem_laco=1 # uma vez: por linha, um heredoc longo passa do limite do hook
+trecho=0
 while IFS= read -r seg; do
+    trecho=$((trecho + 1))
     # shellcheck disable=SC2086
     set -- ${seg%[[:space:]]\}} # o } que fecha o bloco não é argumento
     gh_repo="" lancado=0 via_xargs=0
@@ -167,7 +194,7 @@ while IFS= read -r seg; do
             *=*) ;;
             *) case ${1##*[/\\]} in
                    then|else|elif|if|while|until|'!'|'{') ;;
-                   do) [[ $norm =~ $laco ]] || break ;;
+                   do) [ $tem_laco = 1 ] || break ;;
                    xargs) lancado=1 via_xargs=1 ;;
                    time|timeout|env|command|exec|nohup|nice|sudo|bash|sh|zsh|pwsh|powershell|eval) lancado=1 ;;
                    [0-9]*) [ $lancado = 1 ] || break ;;

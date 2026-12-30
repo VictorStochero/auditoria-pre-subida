@@ -366,6 +366,18 @@ sleep 0.2
 if [ "${BASH_VERSINFO[0]}" -lt 5 ] || ! kill -0 "$(cat "$tmp/gh-pid")" 2>/dev/null; then ok "gh preso encerrado"; else ruim "gh preso continua vivo"; fi
 GH_LENTO=6 demora 'dois merges lentos: 10 s no total' 'gh pr merge 12 && gh pr merge 13'
 
+# Comando longo (~100 KB) também não pode chegar aos 20 s. Só o tempo do hook conta.
+rapido() { # exit-esperado rótulo comando
+    local j r i
+    j=$(json "$3"); i=$SECONDS
+    printf '%s' "$j" | GH_JSON=$nada bash "$raiz/hooks/exige-auditoria.sh" 2>/dev/null; r=$?
+    if [ $r = "$1" ] && (( SECONDS - i < 5 )); then ok "$2"; else ruim "$2: exit $r em $((SECONDS - i)) s"; fi
+}
+longo=$(printf 'palavra com acentuação %.0s' {1..4000})
+rapido 2 'merge com --body longo' "gh pr merge 12 --body '$longo'"
+rapido 0 'push com $( ) depois de texto longo' "echo '$longo' && git push origin \$(x)"
+rapido 2 'muitas linhas começando por do' "$(printf 'do x\\n%.0s' {1..10000})gh pr merge 12"
+
 # Merge local na base vale pelo segundo pai auditado.
 aprova "$sha" PARCIAL
 git -C "$repo" checkout -q main
@@ -396,7 +408,30 @@ confere BLOQ 'git push origin $SHA:main'
 git -C "$repo" checkout -q feat/x
 for c in "${semref[@]}"; do confere LIVRE "$c"; done
 confere BLOQ 'git push origin feat/x:main > log'
+
+# Origem que não dá para saber e base escrita: barra mesmo com o HEAD aprovado.
+aprova "$(git -C "$repo" rev-parse HEAD)" APROVADO
+for c in 'git push origin $(git rev-parse HEAD):main' 'git push origin "$(git rev-parse HEAD):main"' 'git push origin +$(git rev-parse HEAD):main' \
+    'git push origin "$(git rev-parse HEAD)":refs/heads/main' 'git push origin `git rev-parse HEAD`:main' \
+    'git push origin `git log -n 1 --format=%H`:main' 'git push origin $SHA:main' 'git push origin $(git rev-parse HEAD)~1:main' \
+    'git push origin $(a):feat/x $(b):main'; do
+    motivo 'por extenso' "$c"
+done
+rm -rf "$repo/.git/auditoria/$(git -C "$repo" rev-parse HEAD)"
+for c in 'git push origin $(git rev-parse HEAD):feat/x' 'git push origin "$(git branch --show-current)"' 'git push origin $BRANCH && echo ":main"' \
+    'git push origin "$(git branch --show-current)" && echo ":main"'; do confere LIVRE "$c"; done
+
+# Curinga em que a branch atual não cabe, e tag, não são push na base.
 git -C "$repo" checkout -q main
+for c in 'git push origin "v$VERSAO"' 'git push origin "v$(cat VERSION)"' 'git push origin "v`cat VERSION`"' 'git push origin tag "$TAG"' \
+    'git push origin tag v1' 'git push origin "refs/tags/$TAG"' 'git push origin feat/$X' 'git push origin v1.9.1'; do confere LIVRE "$c"; done
+cabe=('git push origin $BRANCH' 'git push origin "$(git branch --show-current)"' 'git push origin ma$X' 'git push origin refs/heads/$BRANCH'
+    'git push origin HEAD:$BRANCH' 'git push origin "${BRANCH:-main}"' 'git push origin "${A:-${B}}"' 'git push origin $@' 'git push origin "$TAG"')
+for c in "${cabe[@]}"; do confere BLOQ "$c"; done
+for c in 'git push origin tag v1 main' 'git push origin HEAD:main' 'git push origin feat/x:main'; do confere BLOQ "$c"; done
+aprova "$(git -C "$repo" rev-parse HEAD)" APROVADO
+for c in "${cabe[@]}"; do confere LIVRE "$c"; done
+rm -rf "$repo/.git/auditoria/$(git -C "$repo" rev-parse HEAD)"
 
 # cd dentro do comando, com a sessão fora do repositório.
 mkdir -p "$tmp/fora"
