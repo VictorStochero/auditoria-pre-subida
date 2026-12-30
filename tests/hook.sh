@@ -202,6 +202,14 @@ outro LIVRE 'GH_REPO=o/r gh pr merge 5' 'o/r|5' "$nada" "$vale"
 outro BLOQ 'gh pr merge -R o/r 5' 'o/r|5' "$vale" "$nada"
 outro BLOQ 'GH_REPO=o/r gh pr merge 5' 'o/r|5' "$vale" "$nada"
 outro LIVRE 'GH_REPO=x/y gh pr merge 5 -R o/r' 'o/r|5' "$nada" "$vale"
+# Comentário conta como texto; "#12" é número de PR.
+for c in '5 # -R x/y' '5 #nota -R x/y' '5 --author-email "" # -R x/y' '5 --body "a # b" --auto'; do
+    outro BLOQ "gh pr merge $c" '' "$vale" "$vale"
+done
+outro LIVRE 'gh pr merge 5 # nota' '|5' "$vale" "$nada"
+outro LIVRE 'gh pr merge "#12"' '|#12' "$vale" "$nada"
+outro LIVRE 'gh pr merge "#12" -R o/r' 'o/r|#12' "$nada" "$vale"
+outro LIVRE 'gh pr merge -R o/r "#12"' 'o/r|#12' "$nada" "$vale"
 for c in '5 -R' '5 --repo=' '5 -R ""'; do # -R sem valor ou vazio
     outro BLOQ "gh pr merge $c" '' "$vale" "$vale"
 done

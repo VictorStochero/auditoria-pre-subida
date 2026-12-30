@@ -105,8 +105,8 @@ confere_pr_merge() { # dir args...
             [ -n "$repo" ] || [ $le_repo = 1 ] || bloqueia "gh pr merge com -R sem valor."
             continue
         fi
+        [[ $a =~ ^(--(body|subject)(=|$)|-[dmrs]*[bt]|#($|[^0-9])) ]] && texto=1 # comentário conta como texto; #12 é o PR
         if [ $pula = 1 ]; then pula=0; continue; fi
-        [[ $a =~ ^(--(body|subject)(=|$)|-[dmrs]*[bt]) ]] && texto=1
         case "$a" in
             -t|--subject|-b|--body|-F|--body-file|--match-head-commit|--author-email) pula=1 ;;
             --disable-auto) return 0 ;; # desligar não mescla nada
