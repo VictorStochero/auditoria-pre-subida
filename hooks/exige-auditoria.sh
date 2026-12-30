@@ -187,7 +187,7 @@ norm=$(printf '%s\n' "$cmd" | sed -E 's/\\r\\n/\\n/g; s/(\\n)(\\t)+/\1/g; s/\\n/
 # "#12" sem aspas depois de espaço é comentário do shell: vira ##12 para a regra de comentário pegar.
 # VAR="a b" vira uma palavra só (menos com $( ) dentro, que roda); ( e ) ficam sozinhos para o cd valer só lá dentro.
 valor='"([^"$`]|\$[^("`])*[[:space:]]([^"$`]|\$[^("`])*"|'"'[^']*[[:space:]][^']*'"
-norm=$(printf '%s\n' "$norm" | sed -E "s/(^|[[:space:];&|(])([A-Za-z_][A-Za-z0-9_]*=)($valor)/\\1\\2x/g" \
+norm=$(printf '%s\n' "$norm" | sed -E "s/(^|[[:space:];&|(])([A-Za-z_][A-Za-z0-9_]*=)($valor)([[:space:]])/\\1\\2x \\6/g" \
     | sed -E 's/\}[[:space:]]*(else|elseif|catch|finally)([[:space:]{(]|$)/\n\1\2/g; s/(&&|\|\||;|\|)/\n/g; s/([()])/\n\1\n/g; s/(^|[^<>&])&([^>&]|$)/\1\n\2/g; s/([[:space:]])#([0-9])/\1##\2/g; s/["'"'"']//g')
 laco='(^|[[:space:]])(for|while|until)([[:space:]]|$)' # "do" é palavra do português: só introduz comando onde há laço
 com_valor='^(-[[:alnum:]]*[ugkshpCDUTnPILdaeo]|--(user|group|signal|kill-after|unset|chdir|max-args|replace|adjustment))$'

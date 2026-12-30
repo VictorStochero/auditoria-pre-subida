@@ -400,7 +400,8 @@ for c in 'bash -c "cd ../fora && make" && gh pr merge 12 --squash' 'sudo bash -c
     'x=$(cd ../fora && pwd); gh pr merge 12' 'MSG="a b" gh pr merge 12' "MSG='a b' gh pr merge 12" 'env MSG="a b" gh pr merge 12' \
     'out="$(gh pr merge 12 --squash)"' 'try { gh pr merge 12 } catch { echo x }' 'try { echo a } catch { gh pr merge 12 }' \
     'try { echo a } finally { gh pr merge 12 }' 'if ($x) {\n  echo a\n} else { gh pr merge 12 }' 'if ($x) { echo a } else { gh pr merge 12 }' \
-    'gh pr checkout 12 && gh pr merge 12 --squash' 'git switch feat/x && gh pr merge 12'; do
+    'gh pr checkout 12 && gh pr merge 12 --squash' 'git switch feat/x && gh pr merge 12' \
+    'git commit -m "fix: X=" && gh pr merge 12 && echo "ok"' 'echo "use X=" && gh pr merge 12 --subject "a b"'; do
     intro "$c"
 done
 while IFS= read -r c; do
