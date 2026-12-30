@@ -113,7 +113,7 @@ Limites do `gh`:
 - Não são vistos `gh api …/merge`, `gh pr -R dono/repo merge`, `export GH_REPO`, apelidos, outros lançadores (`setsid`, `find -exec`, `timeout "$T"`), comando entre crases, `{gh` colado, `sudo -u git git …` nem `VAR="a $(x) b"`, `VAR="a;b"` (separador sem espaço) ou `bash -c 'VAR="a b" gh …'`.
 - Também não são vistos `$r = gh pr merge 12` e `function f { … }` no PowerShell, nem o executável entre aspas (`"gh" pr merge 12`).
 - Barram à toa: `MSG="veja; gh pr merge 12" git status` (depois de `;`, `&&`, `|` ou parêntese, o texto do valor é lido como comando) e `git commit -m 'explica $(gh pr merge 12)'`.
-- O `$( )` de um comando git é lido no fim da linha: em `git tag -m "$(gh pr merge 12)" && cd ../outro`, vale a pasta do `cd`.
+- O `$( )` de um comando git e o valor de `VAR="…"` são lidos no fim da linha: em `git tag -m "$(gh pr merge 12)" && cd ../outro` e em `echo "sobe X=" && gh pr merge 12 && echo " fim" && cd ../outro`, vale a pasta do `cd`.
 - Uma linha com milhares de `VAR="a b"`, ou de `$( )` num mesmo git, passa dos 20 s do hook, e hook morto não bloqueia.
 - Pasta: o `cd` vale quando a pasta existe e é literal. Com variável, `$(…)`, espaço no nome, `cd -`, `popd` ou depois de `bash -c`/`sudo`, vale a anterior. Parêntese solto em texto pode confundir o `(cd …)`. `\n` em caminho do Windows é lido como quebra de linha.
 - `git commit && gh pr create` confere o commit de antes (o merge confere de novo). Um `--head <branch>` citado no `--body` é conferido no lugar do `HEAD`.
