@@ -191,4 +191,23 @@ diz nao 'AVISO: \(bloco\|há achado\)' "trecho de código não gera aviso"
 
 roda cercado "\`\`\`\\n$(achado A1 P1)\\n$(achado A2 P2)\\n\`\`\`\\n"
 confere "relatório inteiro dentro de cerca ainda é lido" "$(prios "'P1','P2'")"
+
+# Parcial: veredito e contagem no histórico; parcial, reprovada e aprovada na mesma branch dão uma linha por commit.
+shafixo=$sha
+rodada() { # sha-curto, veredito, confirmados, P1, achados.md
+    sha=$(printf '%040d' "$1")
+    mkdir -p "$tmp/fases/auditoria/$sha"
+    printf 'VEREDITO: %s\nBranch: feat/p · HEAD: %s · base: dev\nNível: alto risco\nNa branch: %s confirmados (P0 0 · P1 %s · P2 0 · P3 0)\n' "$2" "$sha" "$3" "$4" > "$tmp/fases/auditoria/$sha/veredito.md"
+    roda fases "$5"
+    diz nao 'AVISO: \(bloco\|a contraprova\|o veredito\|a linha\|id repetido\|nenhum\|há achado\)' "rodada $1 $2 sem aviso indevido"
+}
+rodada 1 PARCIAL 1 1 "$um"
+rodada 2 PARCIAL 0 0 'Nenhum achado na branch.\n'
+rodada 3 REPROVADO 1 1 "$um"
+rodada 4 APROVADO 0 0 'Nenhum achado na branch.\n'
+sha=$shafixo
+# colunas: rodada, veredito, P0, P1
+obtido=$(tail -n +2 "$tmp/fases/auditoria/metricas.tsv" | cut -f3,4,8,9 | tr '\t\n' ' ;')
+esperado='1 PARCIAL 0 1;2 PARCIAL 0 0;3 REPROVADO 0 1;4 APROVADO 0 0;'
+if [ "$obtido" = "$esperado" ]; then echo "ok   metricas.tsv por commit"; else echo "FALHA metricas.tsv: $obtido"; falhas=$((falhas + 1)); fi
 [ $falhas = 0 ] && echo "tudo ok" || exit 1

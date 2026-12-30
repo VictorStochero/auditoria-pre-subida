@@ -82,13 +82,33 @@ confere_pr_create() { # dir args...
     local sha; sha=$(git -C "$dir" rev-parse -q --verify "${head:-HEAD}^{commit}" 2>/dev/null) || return 0
     aprovado "$dir" "$sha" || bloqueia "gh pr create com ${sha:0:9} sem auditoria aprovada."
 }
+# --jq do gh (regex de Go): sai "<vale|recusado|nenhum> <head>"; nenhum texto do PR chega à saída.
+# Qualquer um comenta num repositório público: o corpo só vale fora de fork; o comentário, com vínculo.
+marcador='(.headRefOid | strings | select(test("^[0-9a-f]{40}$"))) as $s
+| ("auditoria-pre-subida: APROVADO " + $s) as $m
+| ("^[ \\t]*([-*+][ \\t]+|[0-9]+[.)][ \\t]+)?[*` \\t]*auditoria-pre-subida: APROVADO [*` ]*" + $s + "([^0-9A-Za-z]|$)") as $linha
+| [ (select(.isCrossRepository == false) | .body),
+    (.comments[]? | select(.authorAssociation == "OWNER" or .authorAssociation == "MEMBER" or .authorAssociation == "COLLABORATOR") | .body) ] as $confiaveis
+| (if any($confiaveis[] | strings | split("\n")[]; test($linha)) then "vale"
+   elif any((.body, .comments[]?.body) | strings; contains($m)) then "recusado"
+   else "nenhum" end) + " " + $s'
 confere_pr_merge() { # dir args...
     local dir=$1; shift
-    local a alvo="" pula=0 auto=0
+    local a alvo="" pula=0 auto=0 repo=$gh_repo le_repo=0 texto=0
     for a in "$@"; do
+        if [ $le_repo = 1 ]; then repo=$a; le_repo=0; continue; fi
+        # as aspas já saíram: depois de um texto, -R pode ser parte dele (e vem antes do pula por causa de --body "")
+        if [[ $a =~ ^(-[dmrs]*R|--repo)(=?)(.*)$ && $a != --repo[[:alnum:]_-]* ]]; then
+            [ $texto = 0 ] || bloqueia "gh pr merge com -R depois de --body/--subject: ponha o -R antes do texto ou use --body-file."
+            repo=${BASH_REMATCH[3]}
+            [ -n "${BASH_REMATCH[2]}$repo" ] || le_repo=1
+            [ -n "$repo" ] || [ $le_repo = 1 ] || bloqueia "gh pr merge com -R sem valor."
+            continue
+        fi
+        [[ $a =~ ^(--(body|subject)(=|$)|-[dmrs]*[bt]|#($|[^0-9])) ]] && texto=1 # comentário conta como texto; #12 é o PR
         if [ $pula = 1 ]; then pula=0; continue; fi
         case "$a" in
-            -R|--repo|-t|--subject|-b|--body|-F|--body-file|--match-head-commit|--author-email) pula=1 ;;
+            -t|--subject|-b|--body|-F|--body-file|--match-head-commit|--author-email) pula=1 ;;
             --disable-auto) return 0 ;; # desligar não mescla nada
             --auto|--auto=true) auto=1 ;;
             -*) ;;
@@ -96,21 +116,24 @@ confere_pr_merge() { # dir args...
         esac
     done
     [ $auto = 0 ] || bloqueia "gh pr merge --auto mescla depois commits que ninguém auditou; mescle sem --auto."
-    local info sha
-    info=$(cd "$dir" 2>/dev/null && gh pr view $alvo --json headRefOid,body,comments 2>/dev/null) \
+    [ $le_repo = 0 ] || bloqueia "gh pr merge com -R sem valor."
+    local info estado sha motivo=""
+    info=$(cd "$dir" 2>/dev/null && gh pr view $alvo ${repo:+"--repo=$repo"} --json headRefOid,isCrossRepository,body,comments --jq "$marcador" 2>/dev/null) \
         || bloqueia "não consegui ler o PR pelo gh para conferir a auditoria."
-    sha=$(printf '%s' "$info" | grep -oE '"headRefOid"[[:space:]]*:[[:space:]]*"[0-9a-f]+"' | grep -oE '[0-9a-f]{40}')
+    read -r estado sha <<<"$info"
     aprovado "$dir" "$sha" && return 0
-    # quem mescla em outra máquina não tem o veredito local: vale o marcador que a skill põe no corpo ou num comentário do PR
-    printf '%s' "$info" | grep -q "auditoria-pre-subida: APROVADO $sha" && return 0
-    bloqueia "gh pr merge com ${sha:0:9} sem auditoria aprovada (nem local, nem marcador no PR)."
+    # quem mescla em outra máquina não tem o veredito local: vale o marcador que a skill põe no PR
+    [ "$estado" = vale ] && return 0
+    [ "$estado" = recusado ] && motivo=" O marcador não valeu: precisa começar a linha, no corpo de PR que não é de fork ou em comentário de dono, membro ou colaborador."
+    bloqueia "gh pr merge com ${sha:0:9} sem auditoria aprovada (nem local, nem marcador no PR).$motivo"
 }
 
 set -f
 while IFS= read -r seg; do
     # shellcheck disable=SC2086
     set -- $seg
-    while [ $# -gt 0 ] && [[ $1 == *=* && $1 != -* ]]; do shift; done
+    gh_repo=""
+    while [ $# -gt 0 ] && [[ $1 == *=* && $1 != -* ]]; do [[ $1 != GH_REPO=* ]] || gh_repo=${1#GH_REPO=}; shift; done
     [ $# -gt 0 ] || continue
     prog=${1##*[/\\]}; prog=${prog%.exe}; shift
     dir=$wd
