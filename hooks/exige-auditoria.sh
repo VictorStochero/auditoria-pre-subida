@@ -6,7 +6,8 @@ in=$(cat)
 cmd=$(printf '%s' "$in" | grep -oE '"command"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | head -1 \
     | sed -E 's/^"command"[[:space:]]*:[[:space:]]*"//; s/"$//; s/\\"/"/g; s/\\\\/\\/g')
 [ -n "$cmd" ] || exit 0
-printf '%s' "$cmd" | grep -qE '(^|[^[:alnum:]_-])(git(\.exe)?([[:space:]].*)?[[:space:]]push|gh(\.exe)?[[:space:]]+pr[[:space:]]+(create|merge))([[:space:]]|$)' || exit 0
+# \n, \r e \t do JSON colariam uma letra antes do gh no começo da linha
+printf '%s' "$cmd" | sed -E 's/\\[nrt]/ /g' | grep -qE '(^|[^[:alnum:]_-])(git(\.exe)?([[:space:]].*)?[[:space:]]push|gh(\.exe)?[[:space:]]+pr[[:space:]]+(create|merge))([^[:alnum:]_-]|$)' || exit 0
 wd=$(printf '%s' "$in" | grep -oE '"cwd"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | head -1 \
     | sed -E 's/^"cwd"[[:space:]]*:[[:space:]]*"//; s/"$//; s/\\\\/\//g')
 [ -n "$wd" ] || wd=$PWD
@@ -96,24 +97,24 @@ marcador='(.headRefOid | strings | select(test("^[0-9a-f]{40}$"))) as $s
 confere_pr_merge() { # dir args...
     local dir=$1; shift
     local a alvo="" pula=0 auto=0 repo=$gh_repo le_repo=0 texto=0
+    local repo_tarde="gh pr merge com -R depois de opção com valor, comentário ou corte: ponha o -R logo depois de 'merge', antes de qualquer opção com valor."
     for a in "$@"; do
         if [ $le_repo = 1 ]; then repo=$a; le_repo=0; continue; fi
-        # as aspas já saíram: depois de um texto, -R pode ser parte dele (e vem antes do pula por causa de --body "")
+        # as aspas já saíram: depois de um valor, -R pode ser parte dele
         if [[ $a =~ ^(-[dmrs]*R|--repo)(=?)(.*)$ && $a != --repo[[:alnum:]_-]* ]]; then
-            [ $texto = 0 ] || bloqueia "gh pr merge com -R depois de --body/--subject: ponha o -R antes do texto ou use --body-file."
+            [ $texto = 0 ] || bloqueia "$repo_tarde"
             repo=${BASH_REMATCH[3]}
             [ -n "${BASH_REMATCH[2]}$repo" ] || le_repo=1
             [ -n "$repo" ] || [ $le_repo = 1 ] || bloqueia "gh pr merge com -R sem valor."
             continue
         fi
-        [[ $a =~ ^(--(body|subject)(=|$)|-[dmrs]*[bt]|#($|[^0-9])) ]] && texto=1 # comentário conta como texto; #12 é o PR
-        [[ $a == *'`'* || $a == *[\$\<\\] ]] && texto=1 # $( ), crase, <( ) e \ no fim da linha cortam o comando
-        [[ $a == --auto || $a == --auto=true ]] && auto=1 # antes do pula por causa de --body ""
-        [ $texto = 0 ] || continue # depois de um texto, nem alvo nem --disable-auto são confiáveis
+        # opção com valor ou comentário (#12 é o PR): o valor pode ter espaço ou parênteses
+        [[ $a =~ ^(--(body|body-file|subject|match-head-commit|author-email)(=|$)|-[dmrs]*[AFbt]|#($|[^0-9])) ]] && texto=1
+        [[ $a == *'`'* || $a == *\$* || $a == *[\<\\] ]] && texto=1 # $( ), $VAR, crase, <( ) e \ no fim da linha
+        [[ $a == --auto || $a == --auto=true ]] && auto=1
+        [ $texto = 0 ] || continue # daí em diante, nem alvo nem --disable-auto são confiáveis
         if [ $pula = 1 ]; then pula=0; continue; fi
-        [[ $a =~ ^-[dmrs]*[AF]$ ]] && { pula=1; continue; }
         case "$a" in
-            --body-file|--match-head-commit|--author-email) pula=1 ;;
             --disable-auto) return 0 ;; # desligar não mescla nada
             '>'|'>>'|'&>'|'&>>'|[0-9]'>'|[0-9]'>>') pula=1 ;; # redireção: o arquivo vem na palavra seguinte
             [\<\>]*|'&>'*|[0-9]'>'*) ;;
@@ -121,11 +122,13 @@ confere_pr_merge() { # dir args...
             *) [ -z "$alvo" ] && alvo=$a ;;
         esac
     done
-    # o corte esconde o --auto em outro pedaço: havendo texto ou corte, vale o comando inteiro
+    # o corte esconde --auto e -R em outro pedaço: o --auto vale no comando inteiro, o -R daqui para a frente
     [ $texto = 0 ] || [[ ! $norm =~ (^|[[:space:]])--auto(=true)?([[:space:]]|$) ]] || auto=1
     [ $auto = 0 ] || bloqueia "gh pr merge --auto mescla depois commits que ninguém auditou; mescle sem --auto."
     [ $le_repo = 0 ] || bloqueia "gh pr merge com -R sem valor."
-    [ $texto = 0 ] || [ -n "$alvo" ] || bloqueia "gh pr merge com --body/--subject, comentário, substituição de comando ou linha continuada sem o PR antes: ponha o número do PR logo depois de 'merge'."
+    [ $texto = 0 ] || [[ ! ${norm#*"$seg"} =~ (^|[[:space:]])(-[dmrs]*R|--repo([=[:space:]]|$)) ]] || bloqueia "$repo_tarde"
+    [ $texto = 0 ] || [ -n "$alvo" ] || bloqueia "gh pr merge com opção com valor, comentário, variável ou corte sem o PR antes: ponha o número do PR logo depois de 'merge'."
+    [ $via_xargs = 0 ] || [[ $alvo =~ ^#?[0-9]+$ ]] || bloqueia "xargs com gh pr merge sem o número do PR no comando: ponha o número logo depois de 'merge'."
     local estado sha motivo="" resta=$((10 - SECONDS)) falha="não consegui ler o PR pelo gh para conferir a auditoria."
     [ $resta -gt 0 ] || bloqueia "$falha"
     # 10 s no total: o hook é morto aos 20 s e, morto, não bloqueia. exec e 2>/dev/null para o gh não segurar o stderr.
@@ -142,12 +145,32 @@ confere_pr_merge() { # dir args...
 
 set -f
 # "#12" sem aspas depois de espaço é comentário do shell: vira ##12 para a regra de comentário pegar.
-norm=$(printf '%s\n' "$cmd" | sed -E 's/\\n/\n/g; s/(&&|\|\||;|\||\(|\))/\n/g; s/([[:space:]])#([0-9])/\1##\2/g; s/["'"'"']//g')
+norm=$(printf '%s\n' "$cmd" | sed -E 's/\\r\\n/\\n/g; s/(\\n)(\\t)+/\1/g; s/\\n/\n/g; s/(&&|\|\||;|\||\(|\))/\n/g; s/(^|[^<>&])&([^>&]|$)/\1\n\2/g; s/([[:space:]])#([0-9])/\1##\2/g; s/["'"'"']//g')
+laco='(^|[[:space:]])(for|while|until)([[:space:]]|$)' # "do" é palavra do português: só introduz comando onde há laço
+com_valor='^(-[[:alnum:]]*[ugkshpCDrtUTnPILdaeo]|--(user|group|signal|kill-after|unset|chdir|max-args|replace|adjustment))$'
 while IFS= read -r seg; do
     # shellcheck disable=SC2086
-    set -- $seg
-    gh_repo=""
-    while [ $# -gt 0 ] && [[ $1 == *=* && $1 != -* ]]; do [[ $1 != GH_REPO=* ]] || gh_repo=${1#GH_REPO=}; shift; done
+    set -- ${seg%[[:space:]]\}} # o } que fecha o bloco não é argumento
+    gh_repo="" lancado=0 via_xargs=0
+    # pula o que só introduz o comando: atribuições, palavras do shell e lançadores com opções e números
+    while [ $# -gt 0 ]; do
+        case $1 in
+            GH_REPO=*) gh_repo=${1#GH_REPO=} ;;
+            -*) [ $lancado = 1 ] || break
+                # opção com valor separado (sudo -u x) engole a palavra seguinte, menos git e gh
+                [[ $1 =~ $com_valor && ! ${2:-git} =~ (^|/)(git|gh)(\.exe)?$ ]] && shift ;;
+            *=*) ;;
+            *) case ${1##*[/\\]} in
+                   then|else|elif|if|while|until|'!'|'{') ;;
+                   do) [[ $norm =~ $laco ]] || break ;;
+                   xargs) lancado=1 via_xargs=1 ;;
+                   time|timeout|env|command|exec|nohup|nice|sudo|bash|sh|zsh|pwsh|powershell|eval) lancado=1 ;;
+                   [0-9]*) [ $lancado = 1 ] || break ;;
+                   *) break ;;
+               esac ;;
+        esac
+        shift
+    done
     [ $# -gt 0 ] || continue
     prog=${1##*[/\\]}; prog=${prog%.exe}; shift
     dir=$wd

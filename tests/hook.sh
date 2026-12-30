@@ -185,16 +185,16 @@ outro() { # esperado comando "repo|alvo" pasta outro
     [ "$(cat "$tmp/gh-alvo" 2>/dev/null)" = "$3" ] || ruim "gh recebeu '$(cat "$tmp/gh-alvo" 2>/dev/null)', esperado '$3': $2"
 }
 for c in '-R o/r 5' '-Ro/r 5' '-R=o/r 5' '--repo o/r 5' '--repo=o/r 5' '5 -R o/r' "-R 'o/r' 5" '-R "o/r" 5' '--repo="o/r" 5' \
-    '-sR o/r 5' '-sRo/r 5' '-R x/y -R o/r 5' '5 -R o/r --body "ok"' '-R o/r 5 -b "a; b" -t x' '5 --body-file nota -R o/r'; do
+    '-sR o/r 5' '-sRo/r 5' '-R x/y -R o/r 5' '5 -R o/r --body "ok"' '-R o/r 5 -b "a; b" -t x'; do
     outro LIVRE "gh pr merge $c" 'o/r|5' "$nada" "$vale"
 done
 outro LIVRE 'gh pr merge -R github.example/o/r 5' 'github.example/o/r|5' "$nada" "$vale"
-# Depois de um texto, -R pode ser opção ou parte dele: barra sem chegar ao gh.
-for c in '5 --body "ok" -R o/r' '5 --body "ver -R x/y"' '5 --body "" -R o/r' '5 --body=ok -R o/r' '5 --subject x --repo o/r' \
+# Depois de uma opção com valor, -R pode ser opção ou parte dele: barra sem chegar ao gh.
+for c in '5 --body-file nota -R o/r' '5 --body "ok" -R o/r''5 --body "ver -R x/y"' '5 --body "" -R o/r' '5 --body=ok -R o/r' '5 --subject x --repo o/r' \
     '5 -b x --repo=o/r' '5 -sb x -Ro/r' '5 -tx -R o/r' '5 -t x -sR o/r'; do
     outro BLOQ "gh pr merge $c" '' "$vale" "$vale"
 done
-if json 'gh pr merge 5 --body ok -R o/r' | bash "$raiz/hooks/exige-auditoria.sh" 2>&1 | grep -q 'antes do texto ou use --body-file'; then ok "motivo do -R depois do texto"; else ruim "motivo do -R depois do texto"; fi
+if json 'gh pr merge 5 --body ok -R o/r' | bash "$raiz/hooks/exige-auditoria.sh" 2>&1 | grep -q 'ponha o -R logo depois de'; then ok "motivo do -R depois do texto"; else ruim "motivo do -R depois do texto"; fi
 outro LIVRE 'gh pr merge 5 --body "ok"' '|5' "$vale" "$nada"
 outro LIVRE 'GH_REPO=o/r gh pr merge 5 --body "ok"' 'o/r|5' "$nada" "$vale"
 # O push num trecho depois do merge continua visto, com ou sem aspas e apóstrofo antes.
@@ -254,10 +254,12 @@ done
 # --disable-auto só libera antes do texto.
 for c in '15 --body "usa --disable-auto depois"' '15 -t x --disable-auto'; do outro BLOQ "gh pr merge $c" '|15' "$nada" "$nada"; done
 for c in '12 --disable-auto' '--disable-auto 12 --body x'; do outro LIVRE "gh pr merge $c" '' "$nada" "$nada"; done
-# Valor de opção não é alvo.
+# Opção com valor antes do PR: o valor pode ter espaço ou parênteses, então barra.
 outro LIVRE 'gh pr merge --squash' '|' "$vale" "$nada"
-for c in '--body-file nota 12' '-F nota 12' '--author-email a@b.dev 12' '--match-head-commit abc 12' '-A a@b.dev 12' '-sF nota 12' '-dA a@b.dev 12'; do
-    outro LIVRE "gh pr merge $c" '|12' "$vale" "$nada"
+for c in '--body-file nota 12' '--body-file "minha nota" 12' '-F nota 12' '-Fnota 12' '--author-email a@b.dev 12' \
+    '--match-head-commit abc 12' '--match-head-commit=abc 12' '--match-head-commit (git rev-parse HEAD) 12' \
+    '-A a@b.dev 12' '-sF nota 12' '-dA a@b.dev 12' "--squash -F - <<'EOF'\nnota\nEOF"; do
+    semalvo "$c"
 done
 outro LIVRE 'gh pr merge https://github.com/o/r/pull/12 --body "x"' '|https://github.com/o/r/pull/12' "$vale" "$nada"
 outro LIVRE 'gh pr merge feat/x -t "y 12"' '|feat/x' "$vale" "$nada"
@@ -277,10 +279,67 @@ for c in '12 --match-head-commit "$(git rev-parse HEAD)" --auto' '12 --subject "
     motivo 'ninguém auditou' "gh pr merge $c"
 done
 # Redireção não é alvo.
-for c in '--squash --delete-branch 2>&1' '--squash > log 2>&1' '--squash </dev/null' '--squash &> log' "--squash -F - <<'EOF'\nnota\nEOF"; do
+for c in '--squash --delete-branch 2>&1' '--squash > log 2>&1' '--squash </dev/null' '--squash &> log'; do
     outro LIVRE "gh pr merge $c" '|' "$vale" "$nada"
 done
-for c in '--squash 2>&1 12' '--squash >> log 12' '12 --squash 2>&1'; do outro LIVRE "gh pr merge $c" '|12' "$vale" "$nada"; done
+for c in '--squash 2>&1 12' '--squash >> log 12' '12 --squash 2>&1' '12 --squash >&2' '12' '12 --squash --delete-branch' \
+    '12 --squash 2>&1 | tail -3' '12 --body-file "minha nota"' '12 --squash --match-head-commit abc' \
+    '12 --match-head-commit "$(git rev-parse HEAD)"'; do
+    outro LIVRE "gh pr merge $c" '|12' "$vale" "$nada"
+done
+outro LIVRE 'gh pr merge -R o/r 12 -F nota' 'o/r|12' "$nada" "$vale"
+outro LIVRE 'gh pr merge 12 -R o/r --match-head-commit abc' 'o/r|12' "$nada" "$vale"
+# -R ou --auto depois de opção com valor: o corte pode tê-los escondido, então vale o resto do comando.
+for c in '12 --match-head-commit "$(git rev-parse HEAD)" -R o/r' '12 --subject "fix(x): y" -R o/r' '12 -F nota -R o/r' \
+    '12 \\n -R o/r' '12 --body x && grep -R x .' '12 --match-head-commit abc && gh run list --repo=o/r'; do
+    motivo 'ponha o -R' "gh pr merge $c"
+done
+outro LIVRE 'grep -R x . && gh pr merge 12 --body x' '|12' "$vale" "$nada"
+outro LIVRE 'gh pr merge 12 --squash && grep -R x .' '|12' "$vale" "$nada"
+for c in '12 --body-file "a;b" --auto' '12 --author-email "a(b)" --auto'; do motivo 'ninguém auditou' "gh pr merge $c"; done
+
+# Palavra antes do gh ou do git: sem aprovação barra, com aprovação libera.
+intro() { # comando
+    marca BLOQ "$1" "$nada" "$1"
+    marca LIVRE "aprovado: $1" "$vale" "$1"
+}
+for c in 'if true; then gh pr merge 15; fi' 'if gh pr merge 15; then echo ok; fi' \
+    'if false; then :; elif gh pr merge 15; then :; else gh pr merge 15; fi' 'while ! gh pr merge 15; do sleep 5; done' \
+    'until gh pr merge 15; do :; done' 'for n in 1; do gh pr merge 15; done' '! gh pr merge 15' '{ gh pr merge 15; }' \
+    'time gh pr merge 15' 'command gh pr merge 15' 'exec gh pr merge 15' 'env X=1 gh pr merge 15' 'env -i gh pr merge 15' \
+    'env -u X A=1 gh pr merge 15' 'timeout 60 gh pr merge 15' 'timeout -k 5 60 gh pr merge 15' 'timeout -s KILL 5m gh pr merge 15' \
+    'nohup nice -n 10 gh pr merge 15 > log 2>&1 &' 'sudo -u x gh pr merge 15' 'sudo -E gh pr merge 15' 'sleep 1 & gh pr merge 15' \
+    'true &gh pr merge 15' 'gh pr merge 15& wait' 'foreach ($n in 1) { gh pr merge 15 }' '& gh pr merge 15' 'bash -c "gh pr merge 15"' \
+    'eval "gh pr merge 15"' '/usr/bin/env gh pr merge 15' 'xargs -n 1 gh pr merge 15' \
+    'echo a\ngh pr merge 15' 'if true; then\n\t\tgh pr merge 15\nfi' 'if true; then\r\n gh pr merge 15\r\nfi' 'gh pr merge; echo fim' 'if gh pr merge; then echo ok; fi' '{ gh pr merge; }'; do
+    intro "$c"
+done
+outro LIVRE 'env GH_REPO=o/r gh pr merge 5' 'o/r|5' "$nada" "$vale"
+outro LIVRE '{ gh pr merge --squash }' '|' "$vale" "$nada"
+# Sem número literal barra mesmo com aprovação, sem chamar o gh.
+for c in 'for n in 15 16; do gh pr merge $n --squash; done' 'gh pr merge "$PR" --squash' 'echo 15 | xargs gh pr merge --squash' \
+    'echo 15 | xargs -I {} gh pr merge {}' 'echo 15 | xargs -n 1 gh pr merge'; do
+    rm -f "$tmp/gh-alvo"
+    motivo 'logo depois de' "$c"
+    [ ! -e "$tmp/gh-alvo" ] || ruim "chamou o gh: $c"
+done
+# Menção ao comando não é o comando.
+for c in 'then echo "gh pr merge 5"' 'time git commit -m "gh pr merge 5"' 'echo do gh pr merge 5' \
+    'git log --grep "then git push origin main"' 'env | grep gh' 'git commit -m "ajusta a trava\ndo gh pr merge 5"' \
+    'xargs -0 grep "gh pr merge 5"' 'sh -c "echo gh pr merge 5"' 'sudo apt-get install gh git' 'command -v gh'; do
+    marca LIVRE "$c" "$nada" "$c"
+done
+pushes=('for b in 1; do git push origin feat/x:main; done' 'if true; then git push origin feat/x:main; fi'
+    'if git push origin feat/x:main; then :; fi' '! git push origin feat/x:main' '{ git push origin feat/x:main; }'
+    'time git push origin feat/x:main' 'command git push origin feat/x:main' 'env X=1 git push origin feat/x:main'
+    'timeout 60 git push origin feat/x:main' 'sudo -u x git push origin feat/x:main' 'echo x | xargs git push origin feat/x:main'
+    'sleep 1 & git push origin feat/x:main' 'bash -c "git push origin feat/x:main"' 'echo a\ngit push origin feat/x:main')
+for c in "${pushes[@]}"; do confere BLOQ "$c"; done
+confere BLOQ 'if cd repo; then git push origin feat/x:main; fi' "$tmp"
+aprova "$(git -C "$repo" rev-parse feat/x)" APROVADO
+for c in "${pushes[@]}"; do confere LIVRE "$c"; done
+confere LIVRE 'if cd repo; then git push origin feat/x:main; fi' "$tmp"
+rm -rf "$repo/.git/auditoria"
 # Linha sem fim ou sem o sha não é leitura do PR.
 GH_CRU="vale $sha" marca BLOQ 'gh devolve linha sem fim' "$vale"
 GH_CRU=$'vale\n' marca BLOQ 'gh devolve linha sem o sha' "$vale"
