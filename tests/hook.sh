@@ -402,9 +402,37 @@ for c in 'bash -c "cd ../fora && make" && gh pr merge 12 --squash' 'sudo bash -c
     'out="$(gh pr merge 12 --squash)"' 'try { gh pr merge 12 } catch { echo x }' 'try { echo a } catch { gh pr merge 12 }' \
     'try { echo a } finally { gh pr merge 12 }' 'if ($x) {\n  echo a\n} else { gh pr merge 12 }' 'if ($x) { echo a } else { gh pr merge 12 }' \
     'gh pr checkout 12 && gh pr merge 12 --squash' 'git switch feat/x && gh pr merge 12' \
-    'git commit -m "fix: X=" && gh pr merge 12 && echo "ok"' 'echo "use X=" && gh pr merge 12 --subject "a b"'; do
+    'git commit -m "fix: X=" && gh pr merge 12 && echo "ok"' 'echo "use X=" && gh pr merge 12 --subject "a b"' \
+    'echo "sobe X=" && gh pr merge 12 --squash && echo " fim"' "echo 'sobe X=' && gh pr merge 12 --squash && echo ' fim'" \
+    'git commit -m "define FOO=" && gh pr merge 12 --subject " x"' 'VAR="a; b" gh pr merge 12' 'VAR="a & b" gh pr merge 12' \
+    'A="a b" B="c; d" gh pr merge 12' 'git tag -a v1 -m "$(gh pr merge 12)"' 'git status $(gh pr merge 12 --squash)' \
+    'git log $(true) "$(gh pr merge 12)"'; do
     intro "$c"
 done
+# O que sai do lugar não vira comando: o começo de um valor entre aspas não é posição de comando.
+for c in 'BODY="Corrige A & B; ok" && echo "$BODY"' 'MSG="git push --no-verify barra" && git commit -m "$MSG"' 'CMD="gh pr merge 12" && echo "$CMD"'; do
+    marca LIVRE "$c" "$nada" "$c"
+done
+# gh pr create dentro de $( ) de um git, e o cd de dentro do $( ) não vale no resto.
+criar=('git log "$(gh pr create --fill)"' $'git add "$(cd ../fora && pwd)/x" && true\ngh pr create --fill')
+for c in "${criar[@]}"; do confere BLOQ "$c"; done
+aprova "$head" APROVADO
+for c in "${criar[@]}"; do confere LIVRE "$c"; done
+rm -rf "$repo/.git/auditoria"
+# Monitor: o matcher a cobre; na forma ws não há comando.
+matcher=$(jq -r '.hooks.PreToolUse[0].matcher' "$raiz/hooks/hooks.json")
+for t in Bash PowerShell Monitor; do
+    if [[ $t =~ ^($matcher)$ ]]; then ok "matcher cobre $t"; else ruim "matcher não cobre $t"; fi
+done
+monitor() { # exit-esperado rótulo tool_input
+    local rc=0
+    printf '{"tool_name":"Monitor","cwd":"%s","tool_input":%s}' "$repo" "$3" | trava 2>/dev/null || rc=$?
+    if [ $rc = "$1" ]; then ok "Monitor: $2"; else ruim "Monitor: $2: exit $rc"; fi
+}
+monitor 2 'command com gh pr merge' '{"command":"gh pr merge 12","description":"x","persistent":false}'
+monitor 0 'só ws' '{"ws":{"url":"wss://example.test/gh pr merge 12"},"description":"gh pr merge 12"}'
+rapido 2 'centenas de VAR="a b" numa linha' "$(printf 'A%s="x y" ' {1..600})gh pr merge 12"
+rapido 2 'centenas de $( ) num comando git' "git log $(printf '$(true) %.0s' {1..600}) && gh pr merge 12"
 while IFS= read -r c; do
     confere BLOQ "$c"
 done <<'FIM'
@@ -682,6 +710,62 @@ husky() {
 alheio 'husky' husky .husky/pre-push
 sem_x() { de_terceiro; printf '#!/bin/sh\n# auditoria/pre-push\n' > "$r/.git/hooks/pre-push"; }
 sozinho barra sem_x 'git push -u origin feat/x'
+# git log $( ) não esconde o --no-verify de dentro.
+sozinho barra na_branch 'git log $(git push --no-verify origin x)'
+
+# A origem chega ao pre-push como foi digitada: com espaço ou com \c (o echo do dash corta ali).
+com_espaco() { GIT_COMMITTER_DATE=2000-01-01T00:00:00 git -C "$r" commit -q --allow-empty -m 'duas palavras ac'; }
+cola_em() { # arquivo do gancho alheio: barra uma vez e cola as linhas da mensagem
+    json 'git push' "$r" | trava 2>"$c/erro"; cola "$1"
+}
+colado() { de_terceiro; cola_em "$r/.git/hooks/pre-push"; com_espaco; }
+for o in 'HEAD^{/duas palavras}' 'HEAD@{1 day ago}'; do
+    par com_espaco "git push origin '$o:main'"
+    sozinho sobe com_espaco "git push origin '$o:refs/heads/feat/x'"
+done
+for o in 'HEAD^{/duas palavras}' 'HEAD@{1 day ago}' 'HEAD^{/a\c}'; do
+    par colado "git push origin '$o:main'"
+done
+sozinho nada colado 'git push origin origin/main:main' # entrada vazia pelas linhas coladas
+
+# A entrada direto no gancho.
+direto() { # exit-esperado rótulo entrada
+    local rc=0
+    printf '%s' "$3" | (cd "$r" && CLAUDE_CODE_CHILD_SESSION=1 bash .git/auditoria/pre-push origin x) 2>/dev/null || rc=$?
+    if [ $rc = "$1" ]; then ok "entrada: $2"; else ruim "entrada: $2: exit $rc"; fi
+}
+novo; instalado
+z=0000000000000000000000000000000000000000
+direto 2 'linha sem quebra no fim' "x $sha refs/heads/main $z"
+direto 2 'várias refs' "x $sha refs/heads/feat/x $z"$'\n'"x $sha refs/heads/main $z"$'\n'
+direto 0 'apagar' "(delete) $z refs/heads/main $sha"$'\n'
+direto 0 'vazia' ''
+direto 0 'linha em branco' $'\n'
+direto 2 'linha que não se entende' $'lixo\n'
+
+# Linhas num core.hooksPath de todos os projetos: sem a trava no projeto, nada muda.
+global() { git -C "$r" config core.hooksPath .ganchos; terceiro "$r/.ganchos/pre-push"; cola_em "$r/.ganchos/pre-push"; }
+sem_trava() { global; rm -rf "$r/.git/auditoria"; desligada; }
+for d in feat/x main; do
+    sozinho sobe sem_trava "git push origin HEAD:$d"
+    if grep -q "refs/heads/$d" "$r/.git/lido"; then ok "sem a trava, a entrada de $d chega a quem lê"; else ruim "sem a trava, entrada de $d perdida"; fi
+done
+novo; global; rm -rf "$r/.git/auditoria"
+antes=$(refs)
+if ! (cd "$r" && CLAUDE_CODE_CHILD_SESSION=1 git push -q origin HEAD:main) 2>/dev/null && [ "$antes" = "$(refs)" ]; then ok 'com o arquivo e sem o script, recusado'; else ruim 'com o arquivo e sem o script, passou'; fi
+pela_base() { global; desliga; }
+sozinho barra pela_base 'git push origin HEAD:main'
+
+# husky sem o _ (dependências não instaladas): o git não roda gancho nenhum.
+sem_() { # rótulo trecho-da-mensagem
+    envia barra 'git push -u origin feat/x'
+    if grep -qF "$2" "$c/erro" && ! grep -qF '.husky/_/pre-push' "$c/erro"; then ok "husky sem _: $1"; else ruim "husky sem _: $1: $(cat "$c/erro")"; fi
+}
+novo; husky; rm -rf "$r/.husky/_"; sem_ 'sem as linhas, manda colar no .husky/pre-push' '.husky/pre-push'
+novo; husky; cola_em "$r/.husky/pre-push"; rm -rf "$r/.husky/_"; sem_ 'com as linhas, pede o prepare' 'prepare'
+# Pasta /_ que não é do husky e já chama a trava segue livre.
+outra_() { git -C "$r" config core.hooksPath .ganchos/_; terceiro "$r/.ganchos/_/pre-push"; cola_em "$r/.ganchos/_/pre-push"; }
+sozinho sobe outra_ 'git push -u origin feat/x'
 }
 
 falhas=0

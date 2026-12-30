@@ -1,5 +1,5 @@
 #!/bin/bash
-# PreToolUse (Bash|PowerShell): abrir PR, mesclar PR e push numa branch base só com auditoria APROVADA do commit que sobe.
+# PreToolUse (Bash|PowerShell|Monitor): abrir PR, mesclar PR e push numa branch base só com auditoria APROVADA do commit que sobe.
 # Copiado para <git-common-dir>/auditoria/pre-push, é também o gancho que o git roda no envio.
 # Só age em repositório com o arquivo .auditoria-pre-subida na raiz ou numa base de qualquer remoto.
 # push de pessoa no terminal não pode depender de mais nada daqui
@@ -39,10 +39,14 @@ eh_base() { # branch dir
     local b; for b in $(bases "$2"); do [ "$1" = "$b" ] && return 0; done; return 1
 }
 gancho() { # remoto; entrada: <ref local> <sha local> <ref remota> <sha remoto>
-    local sha ref antigo b
+    local l sha ref antigo b campos=' ([0-9a-f]{40,64}) ([^ ]+) ([0-9a-f]{40,64})$'
     git rev-parse --show-toplevel >/dev/null || bloqueia "o pre-push não conseguiu ler o repositório."
     ativo . || exit 0
-    while read -r _ sha ref antigo || [ -n "$ref" ]; do
+    while IFS= read -r l || [ -n "$l" ]; do
+        [ -n "$l" ] || continue # as linhas coladas mandam uma em branco quando não há ref
+        # a origem vem como foi digitada e pode ter espaço: os campos contam da direita
+        [[ $l =~ $campos ]] || bloqueia "o pre-push não entendeu a entrada do git."
+        sha=${BASH_REMATCH[1]} ref=${BASH_REMATCH[2]} antigo=${BASH_REMATCH[3]}
         b=${ref#refs/heads/}
         [ "$b" != "$ref" ] && eh_base "$b" . || continue
         [[ ! $sha =~ ^0+$ ]] || continue # apagar não envia commit
@@ -54,9 +58,9 @@ gancho() { # remoto; entrada: <ref local> <sha local> <ref remota> <sha remoto>
 [ "${0##*/}" != pre-push ] || gancho "$@"
 
 # o que se cola num pre-push alheio; a entrada é devolvida a quem também a lê (git-lfs)
-linhas='if [ -n "${CLAUDE_CODE_CHILD_SESSION:-}" ]; then
+linhas='if [ -n "${CLAUDE_CODE_CHILD_SESSION:-}" ] && { [ -f .auditoria-pre-subida ] || [ -f "$(git rev-parse --git-common-dir)/auditoria/pre-push" ]; }; then
     refs=$(cat)
-    echo "$refs" | bash "$(git rev-parse --git-common-dir)/auditoria/pre-push" "$@" || exit 1
+    printf "%s\n" "$refs" | bash "$(git rev-parse --git-common-dir)/auditoria/pre-push" "$@" || exit 1
     exec <<EOF
 $refs
 EOF
@@ -80,9 +84,12 @@ instala() { # dir
         printf '%s\n' '#!/bin/sh' '# atalho da auditoria-pre-subida: só age no Claude Code' '[ -n "$CLAUDE_CODE_CHILD_SESSION" ] || exit 0' \
             'exec bash "$(git rev-parse --git-common-dir)/auditoria/pre-push" "$@"' | grava "$h" || return 1
     fi
-    # husky: o _/pre-push gerado só chama o ../pre-push do projeto
-    [[ $hooks != */_ || ! -f $hooks/h ]] || usado=${hooks%/_}/pre-push
-    [ -x "$h" ] && grep -v '^[[:space:]]*#' "$usado" 2>/dev/null | grep -q 'auditoria/pre-push' && return 0
+    # husky: o _/pre-push gerado só chama o ../pre-push do projeto; sem instalar as dependências, o _ nem existe
+    [[ $hooks != */_ ]] || { [ ! -f "$hooks/h" ] && [ -e "$h" ]; } || usado=${hooks%/_}/pre-push
+    if grep -v '^[[:space:]]*#' "$usado" 2>/dev/null | grep -q 'auditoria/pre-push'; then
+        [ ! -x "$h" ] || return 0
+        [ "$usado" = "$h" ] || [ -e "$h" ] || { erro="o husky não está ativo neste repositório: instale as dependências ou rode o script prepare do projeto."; return 1; }
+    fi
     erro="o pre-push do git neste repositório não chama a trava da auditoria. Acrescente em $usado, logo depois da primeira linha (#!), e deixe o arquivo executável:
 $linhas"
     return 1
@@ -180,14 +187,15 @@ confere_pr_merge() { # dir args...
     bloqueia "gh pr merge com ${sha:0:9} sem auditoria aprovada (nem local, nem marcador no PR).$motivo"
 }
 
-# dentro do trecho do git, $( ) esconderia um --no-verify que vem depois; a linha continuada também
+# o $( ) num git vai para o fim da linha, entre parênteses: o comando de dentro e o --no-verify de depois seguem vistos
 norm=$(printf '%s\n' "$cmd" | sed -E 's/\\r\\n/\\n/g; s/(\\n)(\\t)+/\1/g; s/\\n/\n/g' \
     | sed -E -e ':j' -e '/git[[:space:]][^;&|]*push[^;&|]*[[:space:]]\\$/{N; s/\\\n//; bj' -e '}' \
-        -e ':s' -e 's/((^|[^[:alnum:]_.-])git[[:space:]][^;&|()]*)\$\([^()]*\)/\1$X/' -e 'ts')
+        -e ':s' -e 's/((^|[^[:alnum:]_.-])git[[:space:]][^;&|()]*)\$\(([^()]*)\)(.*)$/\1$X\4\n(\3)/' -e 'ts')
 # "#12" sem aspas depois de espaço é comentário do shell: vira ##12 para a regra de comentário pegar.
-# VAR="a b" vira uma palavra só (menos com $( ) dentro, que roda); ( e ) ficam sozinhos para o cd valer só lá dentro.
+# O valor de VAR="a b" vai para o fim da linha como (x …), que não é posição de comando (com $( ) dentro fica, porque roda);
+# ( e ) ficam sozinhos para o cd valer só lá dentro.
 valor='"([^"$`]|\$[^("`])*[[:space:]]([^"$`]|\$[^("`])*"|'"'[^']*[[:space:]][^']*'"
-norm=$(printf '%s\n' "$norm" | sed -E "s/(^|[[:space:];&|(])([A-Za-z_][A-Za-z0-9_]*=)($valor)([[:space:]])/\\1\\2x \\6/g" \
+norm=$(printf '%s\n' "$norm" | sed -E -e ':v' -e "s/(^|[[:space:];&|(])([A-Za-z_][A-Za-z0-9_]*=)($valor)([[:space:]])(.*)\$/\\1\\2x \\6\\7\\n(x \\3)/" -e 'tv' \
     | sed -E 's/\}[[:space:]]*(else|elseif|catch|finally)([[:space:]{(]|$)/\n\1\2/g; s/(&&|\|\||;|\|)/\n/g; s/([()])/\n\1\n/g; s/(^|[^<>&])&([^>&]|$)/\1\n\2/g; s/([[:space:]])#([0-9])/\1##\2/g; s/["'"'"']//g')
 laco='(^|[[:space:]])(for|while|until)([[:space:]]|$)' # "do" é palavra do português: só introduz comando onde há laço
 com_valor='^(-[[:alnum:]]*[ugkshpCDUTnPILdaeo]|--(user|group|signal|kill-after|unset|chdir|max-args|replace|adjustment))$'
