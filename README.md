@@ -67,7 +67,7 @@ Reprovou: corrija, commite e rode de novo, qualquer que seja a prioridade dos ac
 
 O marcador tem de começar a linha (vale com marcador de lista, negrito ou crase); linha citada (`>`) ou no meio de frase não vale. Em PR de fork, ele vai em comentário de quem tem vínculo com o repositório. Limites: dentro de bloco de código de quem tem vínculo, a linha vale; `MEMBER` é vínculo com a organização e não garante escrita no repositório.
 
-Com `-R`/`--repo` (ou `GH_REPO=` no próprio comando), o `gh pr merge` é conferido no PR do repositório indicado; ponha o `-R` antes de `--body`/`--subject`, porque depois deles barra. Limites: a ativação é a da pasta; `-R` na linha continuada com `\` ou depois de texto com `;`, `|`, `&` ou parênteses não é visto, nem `export GH_REPO` e `gh pr -R dono/repo merge`; `-R "$VAR"` barra.
+Com `-R`/`--repo` (ou `GH_REPO=` no próprio comando), o `gh pr merge` é conferido no PR do repositório indicado; ponha o `-R` antes de `--body`/`--subject`, porque depois deles barra. Limites: a ativação é a da pasta; `-R` na linha continuada com `\` ou depois de texto com `;`, `|`, `&` ou parênteses não é visto, nem `export GH_REPO` e `gh pr -R dono/repo merge`; `-R "$VAR"` barra; comentário que começa por dígito (`5 #2 -R x/y`) não conta como texto.
 
 Só em repositório ativado (acima). `VEREDITO: PARCIAL` não vale como aprovado em nenhum deles. Push da sua branch de trabalho é livre. Bases padrão: `main master homologacao desenvolvimento develop production producao staging` e a `origin/HEAD` do repositório. Para trocar, defina `AUDITORIA_BASES` (separadas por espaço) no `env` do `settings.json`.
 

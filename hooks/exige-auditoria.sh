@@ -98,7 +98,7 @@ confere_pr_merge() { # dir args...
     for a in "$@"; do
         if [ $le_repo = 1 ]; then repo=$a; le_repo=0; continue; fi
         # as aspas já saíram: depois de um texto, -R pode ser parte dele (e vem antes do pula por causa de --body "")
-        if [[ $a =~ ^(-[dmrs]*R|--repo)(=?)(.*)$ ]]; then
+        if [[ $a =~ ^(-[dmrs]*R|--repo)(=?)(.*)$ && $a != --repo[[:alnum:]_-]* ]]; then
             [ $texto = 0 ] || bloqueia "gh pr merge com -R depois de --body/--subject: ponha o -R antes do texto ou use --body-file."
             repo=${BASH_REMATCH[3]}
             [ -n "${BASH_REMATCH[2]}$repo" ] || le_repo=1

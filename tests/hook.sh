@@ -210,6 +210,14 @@ outro LIVRE 'gh pr merge 5 # nota' '|5' "$vale" "$nada"
 outro LIVRE 'gh pr merge "#12"' '|#12' "$vale" "$nada"
 outro LIVRE 'gh pr merge "#12" -R o/r' 'o/r|#12' "$nada" "$vale"
 outro LIVRE 'gh pr merge -R o/r "#12"' 'o/r|#12' "$nada" "$vale"
+# Palavra que só começa por --repo é texto; --repo colado por TAB continua sendo visto.
+for l in C C.UTF-8; do
+    for c in '5 --body "testes com --reporter=dot"' '5 --subject "--report novo"' '5 --body "--report-path x --repository y --repo-dir z"' '5 --body "o --repositório"'; do
+        LC_ALL=$l outro LIVRE "gh pr merge $c" '|5' "$vale" "$nada"
+    done
+done
+outro BLOQ 'gh pr merge --repo\to/r 5' '\to/r|5' "$vale" "$nada"
+outro BLOQ 'gh pr merge 5 --body "ok" --repo=' '' "$vale" "$vale"
 for c in '5 -R' '5 --repo=' '5 -R ""'; do # -R sem valor ou vazio
     outro BLOQ "gh pr merge $c" '' "$vale" "$vale"
 done
