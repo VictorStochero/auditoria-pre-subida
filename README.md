@@ -63,23 +63,23 @@ Só em repositório ativado (acima). O hook lê os comandos das ferramentas Bash
 | Comando do agente | Exige |
 |---|---|
 | `git push` para branch base | veredito APROVADO do commit enviado, ou commit que já está nessa mesma base do remoto; merge local vale pelo segundo pai aprovado se o primeiro já estiver nessa mesma base do remoto (ou passar pela mesma regra) |
-| `git push --no-verify` | barrado em qualquer branch: pularia a conferência; as formas que escapam estão nos limites |
+| `git push --no-verify` | barrado em qualquer branch, porque pularia a conferência; é achado pelo texto, com os limites abaixo |
 | `gh pr create` (ou `new`) | veredito do `--head`; sem ele, ou se não der para saber qual é, do `HEAD` |
 | `gh pr merge` | veredito local do head do PR, ou o marcador no PR (merge feito em outra máquina) |
-| `gh pr merge --auto` | sempre barrado: mescla depois commits que ninguém auditou |
+| `gh pr merge --auto` | barrado, porque mescla depois commits que ninguém auditou; é achado pelo texto, com os limites abaixo |
 
-Branch de trabalho, tag e apagar branch são livres. Bases padrão: `main master homologacao desenvolvimento develop production producao staging` e a `origin/HEAD` do repositório. Para trocar, defina `AUDITORIA_BASES` (separadas por espaço) no `env` do `settings.json`.
+Branch de trabalho, tag e apagar branch não exigem veredito. Bases padrão: `main master homologacao desenvolvimento develop production producao staging` e a `origin/HEAD` do repositório. Para trocar, defina `AUDITORIA_BASES` (separadas por espaço) no `env` do `settings.json`.
 
 ### O envio (`git push`)
 
-Quem confere é o `pre-push` do git, que recebe do próprio git o remoto, a branch e o commit: a forma do comando não importa. Quando o agente roda um comando com `git push`, o hook instala ou atualiza, no repositório da pasta da sessão e das pastas trocadas com `cd` ou `git -C`:
+Quem confere é o `pre-push` do git, que recebe do próprio git o remoto, a branch e o commit, sem ler o comando. Ao achar um `git push`, o hook instala ou atualiza, no repositório da sessão e das pastas que descobre em `cd` ou `git -C`:
 
 - `<git-common-dir>/auditoria/pre-push`: a trava;
 - `.git/hooks/pre-push`: um atalho para ela. Worktrees compartilham os dois.
 
-O gancho só age com `CLAUDE_CODE_CHILD_SESSION` no ambiente, que o Claude Code põe no que as ferramentas e os hooks dele abrem. O push de pessoa num terminal, inclusive o integrado das extensões de IDE, não muda (exceção nos limites). Em Claude Code anterior à 2.1.172 a variável não existe, e o push do agente é barrado com o aviso para atualizar. O gancho também roda no `--dry-run`, que por isso é barrado igual.
+O gancho só age com `CLAUDE_CODE_CHILD_SESSION` no ambiente, que o Claude Code põe no que as ferramentas e os hooks dele abrem. O push de pessoa num terminal, inclusive o integrado das extensões de IDE, não muda (exceção nos limites). Em Claude Code anterior à 2.1.172 a variável não existe, e o push que o hook acha é barrado com o aviso para atualizar. O gancho também roda no `--dry-run`, que por isso é barrado igual.
 
-**Já existe um `pre-push`** (git-lfs, husky, `core.hooksPath`): a trava não mexe nele. Ela barra o push do agente e mostra as linhas a colar. Elas vão logo depois do `#!`, antes de qualquer linha que leia a entrada, e o arquivo precisa ser executável. As linhas só agem em repositório com o `.auditoria-pre-subida` na raiz do worktree ou com a trava já instalada; nos outros o push segue, também num gancho global. No husky, o arquivo é o `.husky/pre-push`. Sem o `.husky/_/pre-push` (dependências não instaladas), o git não roda gancho nenhum: o push do agente é barrado até instalar as dependências ou rodar o script `prepare` do projeto. Num gancho versionado, as linhas valem para todo o time: num projeto ativado, quem usa o Claude Code sem o plugin terá o push recusado.
+**Já existe um `pre-push`** (git-lfs, husky, `core.hooksPath`): a trava não mexe nele. Ela barra o push que o hook acha e mostra as linhas a colar. Elas vão logo depois do `#!`, antes de qualquer linha que leia a entrada, e o arquivo precisa ser executável. As linhas só agem em repositório com o `.auditoria-pre-subida` na raiz do worktree ou com a trava já instalada; nos outros o push segue, também num gancho global. No husky, o arquivo é o `.husky/pre-push`. Sem o `.husky/_/pre-push` (dependências não instaladas), o git não roda gancho nenhum: o push que o hook acha é barrado até instalar as dependências ou rodar o script `prepare` do projeto. Num gancho versionado, as linhas valem para todo o time: num projeto ativado, quem usa o Claude Code sem o plugin terá o push recusado.
 
 **Para remover**: apague `.git/hooks/pre-push` (se for o atalho da trava) ou as linhas coladas, e `.git/auditoria/pre-push`. Desligar o plugin não remove o que já foi instalado.
 
@@ -91,11 +91,11 @@ Limites do envio:
 - Sem `CLAUDE_CODE_CHILD_SESSION` o gancho não age: `sudo`, `env -i`, `env -u CLAUDE_CODE_CHILD_SESSION` e `CLAUDE_CODE_CHILD_SESSION= git push` passam. `AUDITORIA_BASES=… git push` na própria linha troca as bases.
 - O push dentro de um tmux que já estava aberto antes não tem a marca e passa.
 - Um terminal aberto de dentro do Claude Code herda a variável e conta como agente. Quanto ao comando com `!`, a documentação não diz se recebe a variável, e não foi testado.
-- O primeiro push de um repositório sem o gancho passa se o hook não descobrir a pasta: clone novo acessado por `cd` com variável ou pasta com espaço, `git clone … && cd … && git push`, ou push feito por dentro de um script.
-- Com `pre-push` alheio e com `--no-verify`, o push é achado pelo texto: lançador fora da lista abaixo, `timeout "$T"` ou `--git-dir <pasta>` escapam, `--no-verify` vindo de variável ou do `xargs` também. Não é visto o `--no-verify` escrito depois de `$( )` dentro de `$( )`, de `(…)` do PowerShell, de `;`, `&`, `|` ou parêntese entre aspas, ou de `$( )` com `git.exe`; escrito logo depois de `push`, é barrado. E linha de heredoc ou de mensagem que começa pelo push conta como push. O texto também não acha `git -c chave="a b"`, `git -C "pasta com espaço"` nem apelido do git (`git p`).
-- Com `pre-push` alheio sem as linhas, a pasta que o hook não descobre (`cd` com variável, `bash -c "cd … && git push"`) escapa em todo envio, não só no primeiro.
+- O primeiro push de um repositório sem o gancho pode passar se o hook não descobrir a pasta: clone novo acessado por `cd` com variável ou pasta com espaço, `git clone … && cd … && git push`, ou push feito por dentro de um script.
+- `--no-verify` e push com `pre-push` alheio são lidos no texto, não pelo git. O texto cobre: `git push` direto e a opção na mesma linha (ou após espaço e `\`), em pasta que o hook descobre. `$( )` simples costuma ser lido. Outra forma pode escapar, como: `;`, `&`, `|` ou parêntese entre `git` e a opção, até em aspas; `$( )` aninhado; `-c`/`-C` com espaço; `git.exe` com `$( )`; opção de variável ou `xargs`; script; apelido do git; `--git-dir <pasta>`; lançador fora da lista abaixo; pasta em variável, sessão fora do repositório. Linha de heredoc ou mensagem iniciada por push conta.
+- Com `pre-push` alheio sem as linhas, a pasta que o hook não descobre (`cd` com variável, `bash -c "cd … && git push"`) pode escapar em todo envio, não só no primeiro.
 - Com as linhas num gancho global, uma branch sem o arquivo de ativação, num clone sem o script, sobe sem conferência, mesmo com o arquivo na base.
-- Em Claude Code anterior à 2.1.172, o aviso de versão também depende do texto: o push que o hook não acha (essas formas, dentro de um script ou em pasta não descoberta) passa, sempre, porque o gancho não reconhece o agente.
+- Em Claude Code anterior à 2.1.172, o push que o hook não acha passa: o gancho não reconhece o agente.
 - Commit que já está nessa mesma base do remoto sobe, mesmo que o push recue a branch.
 
 ### O `gh`, pelo texto do comando
@@ -108,7 +108,7 @@ No `gh pr merge`, o número do PR e o `-R` vêm logo depois de `merge`, antes de
 
 O comando é visto também depois de `do`, `then`, `if`, `while`, `!`, `{`, `&`, `try`, `catch`, `finally`, `else`, de `VAR="a b"` e de `time`, `timeout`, `env`, `command`, `exec`, `nohup`, `nice`, `sudo`, `xargs`, `bash -c` e `eval`.
 
-Limites do `gh`:
+A trava lê o texto e cobre as formas acima; outra pode escapar. Limites conhecidos:
 
 - Não são vistos `gh api …/merge`, `gh pr -R dono/repo merge`, `export GH_REPO`, apelidos, outros lançadores (`setsid`, `find -exec`, `timeout "$T"`), comando entre crases, `{gh` colado, `sudo -u git git …` nem `VAR="a $(x) b"`, `VAR="a;b"` (separador sem espaço) ou `bash -c 'VAR="a b" gh …'`.
 - Também não são vistos `$r = gh pr merge 12` e `function f { … }` no PowerShell, nem o executável entre aspas (`"gh" pr merge 12`).
