@@ -527,7 +527,9 @@ sozinho barra parcial 'git merge -q --no-ff -m m feat/x && git push'
 sozinho barra reprovado 'git push origin HEAD:main'
 commit_novo() { aprova_em HEAD; git -C "$r" commit -q --allow-empty -m correcao; }
 sozinho barra commit_novo 'git push origin HEAD:main'
-sozinho barra na_branch 'gh pr merge 5 && git push origin HEAD:main'
+# o merge passa pelo marcador; quem recusa tem de ser o envio
+GH_CORPO="auditoria-pre-subida: APROVADO $sha" sozinho barra na_branch 'gh pr merge 5 && git push origin HEAD:main'
+if grep -q "push em 'main'" "$c/erro"; then ok 'o envio depois do merge é recusado pelo pre-push'; else ruim "quem barrou: $(cat "$c/erro")"; fi
 # Merge aprovado por cima de commit direto não passa; merges aprovados em cadeia passam; octopus não.
 direto_e_merge() { na_main; aprova_em feat/x; git -C "$r" merge -q --no-ff -m m feat/x; }
 sozinho barra direto_e_merge 'git push origin main'

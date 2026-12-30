@@ -77,7 +77,7 @@ Quem confere é o `pre-push` do git, que recebe do próprio git o remoto, a bran
 - `<git-common-dir>/auditoria/pre-push`: a trava;
 - `.git/hooks/pre-push`: um atalho para ela. Worktrees compartilham os dois.
 
-O gancho só age com `CLAUDECODE` no ambiente, que o Claude Code define. Push de pessoa no terminal não muda. Ele também roda no `--dry-run`, que por isso é barrado igual.
+O gancho só age com `CLAUDECODE` no ambiente, que o Claude Code define. Num terminal sem a variável, o push não muda; as exceções estão nos limites. Ele também roda no `--dry-run`, que por isso é barrado igual.
 
 **Já existe um `pre-push`** (git-lfs, husky, `core.hooksPath`): a trava não mexe nele. Ela barra o push do agente e mostra as linhas a colar. Elas vão logo depois do `#!`, antes de qualquer linha que leia a entrada, e o arquivo precisa ser executável. No husky, o arquivo é o `.husky/pre-push`. Num gancho versionado, as linhas valem para todo o time: quem usa o Claude Code sem o plugin terá o push recusado.
 
@@ -107,7 +107,7 @@ O comando é visto também depois de `do`, `then`, `if`, `while`, `!`, `{`, `&`,
 Limites do `gh`:
 
 - Não são vistos `gh api …/merge`, `gh pr -R dono/repo merge`, `export GH_REPO`, apelidos, outros lançadores (`setsid`, `find -exec`, `timeout "$T"`), comando entre crases, `{gh` colado, `sudo -u git git …` nem `VAR="a $(x) b"` antes do comando.
-- Pasta: o `cd` vale quando a pasta existe e é literal. Com variável, `$(…)`, espaço no nome, `popd` ou depois de `bash -c`/`sudo`, vale a anterior. Parêntese solto em texto pode confundir o `(cd …)`. `\n` em caminho do Windows é lido como quebra de linha.
+- Pasta: o `cd` vale quando a pasta existe e é literal. Com variável, `$(…)`, espaço no nome, `cd -`, `popd` ou depois de `bash -c`/`sudo`, vale a anterior. Parêntese solto em texto pode confundir o `(cd …)`. `\n` em caminho do Windows é lido como quebra de linha.
 - `git commit && gh pr create` confere o commit de antes (o merge confere de novo). Um `--head <branch>` citado no `--body` é conferido no lugar do `HEAD`.
 - `git checkout -- arquivo && gh pr merge` sem número barra à toa.
 - Citar `--auto` no `--body` do próprio merge barra (use `--body-file`). Com opção com valor ou corte, `--auto` em qualquer ponto do comando barra. `--auto=1` passa. `--disable-auto` só vale antes de qualquer opção com valor.
