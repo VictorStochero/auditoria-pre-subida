@@ -57,6 +57,8 @@ confere_push() { # dir args...
             --all|--branches|--mirror) todas=1 ;;
             --tags) tags=1 ;;
             -o|--push-option|--repo|--receive-pack|--exec) pula=1 ;;
+            '>'|'>>'|'&>'|'&>>'|[0-9]'>'|[0-9]'>>') pula=1 ;; # redireção: o arquivo vem na palavra seguinte
+            [\<\>]*|'&>'*|[0-9]'>'*) ;;
             -*) ;;
             *) if [ -z "$remoto" ]; then remoto=$a; else refs+=("$a"); fi ;;
         esac
@@ -67,6 +69,9 @@ confere_push() { # dir args...
     local r src dst sha
     for r in "${refs[@]}"; do
         r=${r#+}; src=${r%%:*}; dst=${r#*:}
+        # variável, $( ) ou crase: não dá para saber o que é, então conta como a branch atual
+        [[ $src != *[\$\`]* ]] || src=HEAD
+        [[ $dst != *[\$\`]* ]] || dst=HEAD
         dst=${dst#refs/heads/}
         case "$dst" in HEAD|@) dst=$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null) ;; esac
         eh_base "$dst" "$dir" || continue
@@ -96,14 +101,14 @@ marcador='(.headRefOid | strings | select(test("^[0-9a-f]{40}$"))) as $s
    else "nenhum" end) + " " + $s'
 confere_pr_merge() { # dir args...
     local dir=$1; shift
-    local a alvo="" pula=0 auto=0 repo=$gh_repo le_repo=0 texto=0
+    local a alvo="" pula=0 auto=0 repo=$gh_repo le_repo=0 texto=0 com_r=0
     local repo_tarde="gh pr merge com -R depois de opção com valor, comentário ou corte: ponha o -R logo depois de 'merge', antes de qualquer opção com valor."
     for a in "$@"; do
         if [ $le_repo = 1 ]; then repo=$a; le_repo=0; continue; fi
         # as aspas já saíram: depois de um valor, -R pode ser parte dele
         if [[ $a =~ ^(-[dmrs]*R|--repo)(=?)(.*)$ && $a != --repo[[:alnum:]_-]* ]]; then
             [ $texto = 0 ] || bloqueia "$repo_tarde"
-            repo=${BASH_REMATCH[3]}
+            com_r=1 repo=${BASH_REMATCH[3]}
             [ -n "${BASH_REMATCH[2]}$repo" ] || le_repo=1
             [ -n "$repo" ] || [ $le_repo = 1 ] || bloqueia "gh pr merge com -R sem valor."
             continue
@@ -122,11 +127,11 @@ confere_pr_merge() { # dir args...
             *) [ -z "$alvo" ] && alvo=$a ;;
         esac
     done
-    # o corte esconde --auto e -R em outro pedaço: o --auto vale no comando inteiro, o -R daqui para a frente
+    # o corte esconde --auto e -R em outro pedaço: o --auto vale no comando inteiro; o -R, daqui para a frente e só se nenhum veio antes
     [ $texto = 0 ] || [[ ! $norm =~ (^|[[:space:]])--auto(=true)?([[:space:]]|$) ]] || auto=1
     [ $auto = 0 ] || bloqueia "gh pr merge --auto mescla depois commits que ninguém auditou; mescle sem --auto."
     [ $le_repo = 0 ] || bloqueia "gh pr merge com -R sem valor."
-    [ $texto = 0 ] || [[ ! ${norm#*"$seg"} =~ (^|[[:space:]])(-[dmrs]*R|--repo([=[:space:]]|$)) ]] || bloqueia "$repo_tarde"
+    [ $texto = 0 ] || [ $com_r = 1 ] || [[ ! ${norm#*"$seg"} =~ (^|[[:space:]])(-[dmrs]*R|--repo([=[:space:]]|$)) ]] || bloqueia "$repo_tarde"
     [ $texto = 0 ] || [ -n "$alvo" ] || bloqueia "gh pr merge com opção com valor, comentário, variável ou corte sem o PR antes: ponha o número do PR logo depois de 'merge'."
     [ $via_xargs = 0 ] || [[ $alvo =~ ^#?[0-9]+$ ]] || bloqueia "xargs com gh pr merge sem o número do PR no comando: ponha o número logo depois de 'merge'."
     local estado sha motivo="" resta=$((10 - SECONDS)) falha="não consegui ler o PR pelo gh para conferir a auditoria."
@@ -147,7 +152,7 @@ set -f
 # "#12" sem aspas depois de espaço é comentário do shell: vira ##12 para a regra de comentário pegar.
 norm=$(printf '%s\n' "$cmd" | sed -E 's/\\r\\n/\\n/g; s/(\\n)(\\t)+/\1/g; s/\\n/\n/g; s/(&&|\|\||;|\||\(|\))/\n/g; s/(^|[^<>&])&([^>&]|$)/\1\n\2/g; s/([[:space:]])#([0-9])/\1##\2/g; s/["'"'"']//g')
 laco='(^|[[:space:]])(for|while|until)([[:space:]]|$)' # "do" é palavra do português: só introduz comando onde há laço
-com_valor='^(-[[:alnum:]]*[ugkshpCDrtUTnPILdaeo]|--(user|group|signal|kill-after|unset|chdir|max-args|replace|adjustment))$'
+com_valor='^(-[[:alnum:]]*[ugkshpCDUTnPILdaeo]|--(user|group|signal|kill-after|unset|chdir|max-args|replace|adjustment))$'
 while IFS= read -r seg; do
     # shellcheck disable=SC2086
     set -- ${seg%[[:space:]]\}} # o } que fecha o bloco não é argumento
@@ -157,8 +162,8 @@ while IFS= read -r seg; do
         case $1 in
             GH_REPO=*) gh_repo=${1#GH_REPO=} ;;
             -*) [ $lancado = 1 ] || break
-                # opção com valor separado (sudo -u x) engole a palavra seguinte, menos git e gh
-                [[ $1 =~ $com_valor && ! ${2:-git} =~ (^|/)(git|gh)(\.exe)?$ ]] && shift ;;
+                # opção com valor separado (sudo -u x) engole a palavra seguinte, menos outra opção, git e gh
+                [[ $1 =~ $com_valor && ! ${2:-git} =~ (^-|(^|/)(git|gh)(\.exe)?$) ]] && shift ;;
             *=*) ;;
             *) case ${1##*[/\\]} in
                    then|else|elif|if|while|until|'!'|'{') ;;

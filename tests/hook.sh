@@ -39,6 +39,7 @@ while [ \$# -gt 0 ]; do
     shift
 done
 printf '%s|%s\n' "\$repo" "\$alvo" > "$tmp/gh-alvo"
+cat "$tmp/gh-alvo" >> "$tmp/gh-todos"
 j=\$GH_JSON
 if [ -n "\$repo" ]; then # outro repositório: PR, marcador e falha próprios
     [ -z "\$GH_FALHA_OUTRO" ] || exit 1
@@ -295,6 +296,12 @@ for c in '12 --match-head-commit "$(git rev-parse HEAD)" -R o/r' '12 --subject "
     motivo 'ponha o -R' "gh pr merge $c"
 done
 outro LIVRE 'grep -R x . && gh pr merge 12 --body x' '|12' "$vale" "$nada"
+# -R já lido antes da primeira opção com valor: o que vem depois no comando não é procurado.
+outro LIVRE 'gh pr merge 12 -R o/r --match-head-commit "$(gh pr view 12 -R o/r --json headRefOid -q .headRefOid)" --squash' 'o/r|12' "$nada" "$vale"
+rm -f "$tmp/gh-todos"
+outro LIVRE 'gh pr merge 12 -R o/r --body x && gh pr merge 13 -R o/r --body y' 'o/r|13' "$nada" "$vale"
+if [ "$(tr '\n' ' ' < "$tmp/gh-todos")" = 'o/r|12 o/r|13 ' ]; then ok "conferiu os dois PRs"; else ruim "gh conferiu: $(tr '\n' ' ' < "$tmp/gh-todos")"; fi
+motivo 'ponha o -R' 'gh pr merge 12 -R o/r --body x -R o/s'
 outro LIVRE 'gh pr merge 12 --squash && grep -R x .' '|12' "$vale" "$nada"
 for c in '12 --body-file "a;b" --auto' '12 --author-email "a(b)" --auto'; do motivo 'ninguém auditou' "gh pr merge $c"; done
 
@@ -311,14 +318,15 @@ for c in 'if true; then gh pr merge 15; fi' 'if gh pr merge 15; then echo ok; fi
     'nohup nice -n 10 gh pr merge 15 > log 2>&1 &' 'sudo -u x gh pr merge 15' 'sudo -E gh pr merge 15' 'sleep 1 & gh pr merge 15' \
     'true &gh pr merge 15' 'gh pr merge 15& wait' 'foreach ($n in 1) { gh pr merge 15 }' '& gh pr merge 15' 'bash -c "gh pr merge 15"' \
     'eval "gh pr merge 15"' '/usr/bin/env gh pr merge 15' 'xargs -n 1 gh pr merge 15' \
-    'echo a\ngh pr merge 15' 'if true; then\n\t\tgh pr merge 15\nfi' 'if true; then\r\n gh pr merge 15\r\nfi' 'gh pr merge; echo fim' 'if gh pr merge; then echo ok; fi' '{ gh pr merge; }'; do
+    'echo a\ngh pr merge 15' 'if true; then\n\t\tgh pr merge 15\nfi' 'if true; then\r\n gh pr merge\r\nfi' 'sudo -n -u x gh pr merge 15' 'nice -n -5 gh pr merge 15' 'gh pr merge; echo fim' 'if gh pr merge; then echo ok; fi' '{ gh pr merge; }'; do
     intro "$c"
 done
 outro LIVRE 'env GH_REPO=o/r gh pr merge 5' 'o/r|5' "$nada" "$vale"
 outro LIVRE '{ gh pr merge --squash }' '|' "$vale" "$nada"
+outro LIVRE 'gh pr merge 15\r\ngit status' '|15' "$vale" "$nada"
 # Sem número literal barra mesmo com aprovação, sem chamar o gh.
 for c in 'for n in 15 16; do gh pr merge $n --squash; done' 'gh pr merge "$PR" --squash' 'echo 15 | xargs gh pr merge --squash' \
-    'echo 15 | xargs -I {} gh pr merge {}' 'echo 15 | xargs -n 1 gh pr merge'; do
+    'echo 15 | xargs -I {} gh pr merge {}' 'echo 15 | xargs -n 1 gh pr merge' 'echo 15 | xargs -r -I {} gh pr merge {}'; do
     rm -f "$tmp/gh-alvo"
     motivo 'logo depois de' "$c"
     [ ! -e "$tmp/gh-alvo" ] || ruim "chamou o gh: $c"
@@ -326,14 +334,15 @@ done
 # Menção ao comando não é o comando.
 for c in 'then echo "gh pr merge 5"' 'time git commit -m "gh pr merge 5"' 'echo do gh pr merge 5' \
     'git log --grep "then git push origin main"' 'env | grep gh' 'git commit -m "ajusta a trava\ndo gh pr merge 5"' \
-    'xargs -0 grep "gh pr merge 5"' 'sh -c "echo gh pr merge 5"' 'sudo apt-get install gh git' 'command -v gh'; do
+    'xargs -0 grep "gh pr merge 5"' 'xargs -r grep "gh pr merge 5"' 'sh -c "echo gh pr merge 5"' 'sudo apt-get install gh git' 'command -v gh'; do
     marca LIVRE "$c" "$nada" "$c"
 done
 pushes=('for b in 1; do git push origin feat/x:main; done' 'if true; then git push origin feat/x:main; fi'
     'if git push origin feat/x:main; then :; fi' '! git push origin feat/x:main' '{ git push origin feat/x:main; }'
     'time git push origin feat/x:main' 'command git push origin feat/x:main' 'env X=1 git push origin feat/x:main'
     'timeout 60 git push origin feat/x:main' 'sudo -u x git push origin feat/x:main' 'echo x | xargs git push origin feat/x:main'
-    'sleep 1 & git push origin feat/x:main' 'bash -c "git push origin feat/x:main"' 'echo a\ngit push origin feat/x:main')
+    'sleep 1 & git push origin feat/x:main' 'bash -c "git push origin feat/x:main"' 'echo a\ngit push origin feat/x:main'
+    'sudo -n -u x git push origin feat/x:main' 'git push origin feat/x:main\r\ngit status')
 for c in "${pushes[@]}"; do confere BLOQ "$c"; done
 confere BLOQ 'if cd repo; then git push origin feat/x:main; fi' "$tmp"
 aprova "$(git -C "$repo" rev-parse feat/x)" APROVADO
@@ -376,6 +385,17 @@ confere LIVRE 'git push origin --tags'
 confere LIVRE 'git push --tags'
 git -C "$repo" checkout -q feat/x
 confere BLOQ 'git push --all origin'
+git -C "$repo" checkout -q main
+
+# Redireção não é refspec; refspec com variável, $( ) ou crase conta como a branch atual.
+semref=('git push origin 2>&1' 'git push 2>&1 | tail -3' 'git push origin > log' 'git push origin >log 2>&1' 'git push &> log'
+    'git push origin "$(git branch --show-current)"' 'git push -u origin $BRANCH' 'git push origin `git branch --show-current`')
+for c in "${semref[@]}"; do confere BLOQ "$c"; done
+confere BLOQ 'git push origin main 2>&1'
+confere BLOQ 'git push origin $SHA:main'
+git -C "$repo" checkout -q feat/x
+for c in "${semref[@]}"; do confere LIVRE "$c"; done
+confere BLOQ 'git push origin feat/x:main > log'
 git -C "$repo" checkout -q main
 
 # cd dentro do comando, com a sessão fora do repositório.
