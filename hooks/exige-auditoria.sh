@@ -1,6 +1,7 @@
 #!/bin/bash
 # PreToolUse (Bash|PowerShell): abrir PR, mesclar PR e push direto numa branch base só com auditoria APROVADA do commit que sobe.
 # Só age em repositório com o arquivo .auditoria-pre-subida na raiz ou numa base de qualquer remoto; os demais projetos da máquina ficam livres.
+SECONDS=0
 in=$(cat)
 cmd=$(printf '%s' "$in" | grep -oE '"command"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | head -1 \
     | sed -E 's/^"command"[[:space:]]*:[[:space:]]*"//; s/"$//; s/\\"/"/g; s/\\\\/\\/g')
@@ -106,21 +107,27 @@ confere_pr_merge() { # dir args...
             continue
         fi
         [[ $a =~ ^(--(body|subject)(=|$)|-[dmrs]*[bt]|#($|[^0-9])) ]] && texto=1 # comentário conta como texto; #12 é o PR
+        [[ $a == --auto || $a == --auto=true ]] && auto=1 # antes do pula por causa de --body ""
+        [ $texto = 0 ] || continue # depois de um texto, nem alvo nem --disable-auto são confiáveis
         if [ $pula = 1 ]; then pula=0; continue; fi
+        [[ $a =~ ^-[dmrs]*[AF]$ ]] && { pula=1; continue; }
         case "$a" in
-            -t|--subject|-b|--body|-F|--body-file|--match-head-commit|--author-email) pula=1 ;;
+            --body-file|--match-head-commit|--author-email) pula=1 ;;
             --disable-auto) return 0 ;; # desligar não mescla nada
-            --auto|--auto=true) auto=1 ;;
             -*) ;;
             *) [ -z "$alvo" ] && alvo=$a ;;
         esac
     done
     [ $auto = 0 ] || bloqueia "gh pr merge --auto mescla depois commits que ninguém auditou; mescle sem --auto."
     [ $le_repo = 0 ] || bloqueia "gh pr merge com -R sem valor."
-    local info estado sha motivo=""
-    info=$(cd "$dir" 2>/dev/null && gh pr view $alvo ${repo:+"--repo=$repo"} --json headRefOid,isCrossRepository,body,comments --jq "$marcador" 2>/dev/null) \
-        || bloqueia "não consegui ler o PR pelo gh para conferir a auditoria."
-    read -r estado sha <<<"$info"
+    [ $texto = 0 ] || [ -n "$alvo" ] || bloqueia "gh pr merge com --body/--subject ou comentário sem o PR antes: ponha o número do PR logo depois de 'merge'."
+    local estado sha motivo="" resta=$((10 - SECONDS)) falha="não consegui ler o PR pelo gh para conferir a auditoria."
+    [ $resta -gt 0 ] || bloqueia "$falha"
+    # 10 s no total: o hook é morto aos 20 s e, morto, não bloqueia. exec e 2>/dev/null para o gh não segurar o stderr.
+    if ! read -r -t $resta estado sha < <(exec 2>/dev/null; cd "$dir" && exec gh pr view $alvo ${repo:+"--repo=$repo"} --json headRefOid,isCrossRepository,body,comments --jq "$marcador") || [ -z "$sha" ]; then
+        kill $! 2>/dev/null # bash 3.2 não dá o pid: lá o gh termina sozinho
+        bloqueia "$falha"
+    fi
     aprovado "$dir" "$sha" && return 0
     # quem mescla em outra máquina não tem o veredito local: vale o marcador que a skill põe no PR
     [ "$estado" = vale ] && return 0
@@ -129,6 +136,7 @@ confere_pr_merge() { # dir args...
 }
 
 set -f
+# No sed: "#12" sem aspas depois de espaço é comentário do shell; vira ##12 para a regra de comentário pegar.
 while IFS= read -r seg; do
     # shellcheck disable=SC2086
     set -- $seg
@@ -166,5 +174,5 @@ while IFS= read -r seg; do
             esac
             ;;
     esac
-done < <(printf '%s\n' "$cmd" | sed -E 's/\\n/\n/g; s/(&&|\|\||;|\||\(|\))/\n/g; s/["'"'"']//g')
+done < <(printf '%s\n' "$cmd" | sed -E 's/\\n/\n/g; s/(&&|\|\||;|\||\(|\))/\n/g; s/([[:space:]])#([0-9])/\1##\2/g; s/["'"'"']//g')
 exit 0

@@ -28,6 +28,9 @@ cat > "$tmp/bin/gh" <<EOF
 printf '%s\n' "\$*" > "$tmp/gh-args"
 [ -z "\$GH_FALHA" ] || exit 1
 [ -z "\$GH_VAZIO" ] || exit 0
+[ -z "\$GH_CRU" ] || { printf '%s' "\$GH_CRU"; exit 0; }
+[ -z "\$GH_PRESO" ] || { echo \$\$ > "$tmp/gh-pid"; exec sleep 22; }
+[ -z "\$GH_LENTO" ] || sleep "\$GH_LENTO"
 campos= filtro= repo= alvo=
 shift 2
 case "\${1:-}" in -*) ;; *) alvo=\$1 ;; esac
@@ -223,6 +226,54 @@ for c in '5 -R' '5 --repo=' '5 -R ""'; do # -R sem valor ou vazio
 done
 GH_FALHA_OUTRO=1 outro BLOQ 'gh pr merge -R o/r 5' 'o/r|5' "$vale" "$vale"
 if json 'gh pr merge -R o/r 5' | GH_FALHA_OUTRO=1 bash "$raiz/hooks/exige-auditoria.sh" 2>&1 | grep -q 'não consegui ler o PR'; then ok "mensagem de falha do gh com -R"; else ruim "mensagem de falha do gh com -R"; fi
+
+# Alvo: só vale o que vem antes do texto. O gh aprovaria ($vale): quem barra é o hook.
+motivo() { # trecho-do-motivo comando
+    local s
+    s=$(json "$2" | GH_JSON=$vale bash "$raiz/hooks/exige-auditoria.sh" 2>&1)
+    if [ $? = 2 ] && [[ $s == *"$1"* ]]; then ok "BLOQ ($1): $2"; else ruim "sem o motivo '$1': $2"; fi
+}
+for c in '--squash --subject "corrige #12"' '--squash --body "corrige 12"' '-s -t "ver #12" 15' '-sb "x 12"' '-st"x 12"' \
+    '--body="x 12"' '--subject="x 12"' '--squash --body "duas palavras" 12' '--squash --body ok' '--body "a (b); c" 12' \
+    '--squash #12' '--squash # 12'; do
+    rm -f "$tmp/gh-alvo"
+    motivo 'logo depois de' "gh pr merge $c"
+    [ ! -e "$tmp/gh-alvo" ] || ruim "chamou o gh: $c"
+done
+# "#12" entre aspas é o PR; sem aspas depois de espaço é comentário do shell.
+for c in '"#12"' "'#12'"; do outro LIVRE "gh pr merge $c" '|#12' "$vale" "$nada"; done
+for c in '12 # nota' '12 #2' '12 --body "x"'; do outro LIVRE "gh pr merge $c" '|12' "$vale" "$nada"; done
+outro LIVRE 'gh pr merge 15 #12' '|15' "$vale" "$nada"
+# --auto é visto mesmo engolido como valor de outra opção.
+for c in '12 --body "" --auto' '12 -b "" --auto=true' '12 --match-head-commit "" --auto'; do
+    motivo 'ninguém auditou' "gh pr merge $c"
+done
+# --disable-auto só libera antes do texto.
+for c in '15 --body "usa --disable-auto depois"' '15 -t x --disable-auto'; do outro BLOQ "gh pr merge $c" '|15' "$nada" "$nada"; done
+for c in '12 --disable-auto' '--disable-auto 12 --body x'; do outro LIVRE "gh pr merge $c" '' "$nada" "$nada"; done
+# Valor de opção não é alvo.
+outro LIVRE 'gh pr merge --squash' '|' "$vale" "$nada"
+for c in '--body-file nota 12' '-F nota 12' '--author-email a@b.dev 12' '--match-head-commit abc 12' '-A a@b.dev 12' '-sF nota 12' '-dA a@b.dev 12'; do
+    outro LIVRE "gh pr merge $c" '|12' "$vale" "$nada"
+done
+outro LIVRE 'gh pr merge https://github.com/o/r/pull/12 --body "x"' '|https://github.com/o/r/pull/12' "$vale" "$nada"
+outro LIVRE 'gh pr merge feat/x -t "y 12"' '|feat/x' "$vale" "$nada"
+# Linha sem fim ou sem o sha não é leitura do PR.
+GH_CRU="vale $sha" marca BLOQ 'gh devolve linha sem fim' "$vale"
+GH_CRU=$'vale\n' marca BLOQ 'gh devolve linha sem o sha' "$vale"
+
+# GitHub lento: o hook é morto aos 20 s e, morto, não bloqueia. A saída capturada acusa processo que a segure.
+demora() { # rótulo comando
+    local s r i=$SECONDS
+    s=$(json "$2" | GH_JSON=$vale bash "$raiz/hooks/exige-auditoria.sh" 2>&1)
+    r=$?
+    if [ $r = 2 ] && [[ $s == *'não consegui ler o PR'* ]] && (( SECONDS - i < 20 )); then ok "$1"; else ruim "$1: exit $r em $((SECONDS - i)) s"; fi
+}
+GH_PRESO=1 demora 'gh preso' 'gh pr merge 12'
+sleep 0.2
+# bash < 5 não dá o pid do gh ao hook: lá ele termina sozinho
+if [ "${BASH_VERSINFO[0]}" -lt 5 ] || ! kill -0 "$(cat "$tmp/gh-pid")" 2>/dev/null; then ok "gh preso encerrado"; else ruim "gh preso continua vivo"; fi
+GH_LENTO=6 demora 'dois merges lentos: 10 s no total' 'gh pr merge 12 && gh pr merge 13'
 
 # Merge local na base vale pelo segundo pai auditado.
 aprova "$sha" PARCIAL
