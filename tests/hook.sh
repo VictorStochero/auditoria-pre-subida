@@ -624,6 +624,7 @@ for c_ in 'git push' 'git push -u origin feat/x' 'cd . && git push origin HEAD:m
     sem_marca BLOQ "$c_" 'atualize o Claude Code (2.1.172 ou mais novo)'
 done
 sem_marca LIVRE 'git commit -m "explica o git push"'
+sem_marca LIVRE 'timeout "$T" git push origin HEAD:main' # limite: o aviso de versão depende de o texto achar o push
 sem_marca BLOQ 'gh pr merge 12' 'sem auditoria aprovada'
 aprova_em HEAD; sem_marca LIVRE 'gh pr merge 12'
 novo; desligada; sem_marca LIVRE 'git push origin HEAD:main'

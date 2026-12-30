@@ -77,7 +77,7 @@ Quem confere é o `pre-push` do git, que recebe do próprio git o remoto, a bran
 - `<git-common-dir>/auditoria/pre-push`: a trava;
 - `.git/hooks/pre-push`: um atalho para ela. Worktrees compartilham os dois.
 
-O gancho só age com `CLAUDE_CODE_CHILD_SESSION` no ambiente, que o Claude Code põe no que as ferramentas e os hooks dele abrem. O push de pessoa num terminal, inclusive o integrado das extensões de IDE, não muda. Em Claude Code anterior à 2.1.172 a variável não existe, e o push do agente é barrado com o aviso para atualizar. O gancho também roda no `--dry-run`, que por isso é barrado igual.
+O gancho só age com `CLAUDE_CODE_CHILD_SESSION` no ambiente, que o Claude Code põe no que as ferramentas e os hooks dele abrem. O push de pessoa num terminal, inclusive o integrado das extensões de IDE, não muda (exceção nos limites). Em Claude Code anterior à 2.1.172 a variável não existe, e o push do agente é barrado com o aviso para atualizar. O gancho também roda no `--dry-run`, que por isso é barrado igual.
 
 **Já existe um `pre-push`** (git-lfs, husky, `core.hooksPath`): a trava não mexe nele. Ela barra o push do agente e mostra as linhas a colar. Elas vão logo depois do `#!`, antes de qualquer linha que leia a entrada, e o arquivo precisa ser executável. No husky, o arquivo é o `.husky/pre-push`. Num gancho versionado, as linhas valem para todo o time: quem usa o Claude Code sem o plugin terá o push recusado.
 
@@ -93,6 +93,8 @@ Limites do envio:
 - Um terminal aberto de dentro do Claude Code herda a variável e conta como agente. Quanto ao comando com `!`, a documentação não diz se recebe a variável, e não foi testado.
 - O primeiro push de um repositório sem o gancho passa se o hook não descobrir a pasta: clone novo acessado por `cd` com variável ou pasta com espaço, `git clone … && cd … && git push`, ou push feito por dentro de um script.
 - Com `pre-push` alheio e com `--no-verify`, o push é achado pelo texto: lançador fora da lista abaixo, `timeout "$T"` ou `--git-dir <pasta>` escapam, `--no-verify` vindo de variável ou do `xargs` também, e linha de heredoc ou de mensagem que começa pelo push conta como push.
+- Em Claude Code anterior à 2.1.172, o aviso de versão também depende do texto: o push que o hook não acha (essas formas, dentro de um script ou em pasta não descoberta) passa, sempre, porque o gancho não reconhece o agente.
+- Um push pela ferramenta Monitor não instala o gancho: o hook só vê Bash e PowerShell.
 - Commit que já está numa base do remoto sobe, mesmo que o push recue a branch.
 
 ### O `gh`, pelo texto do comando
