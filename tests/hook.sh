@@ -191,7 +191,7 @@ for c in '-R o/r 5' '-Ro/r 5' '-R=o/r 5' '--repo o/r 5' '--repo=o/r 5' '5 -R o/r
 done
 outro LIVRE 'gh pr merge -R github.example/o/r 5' 'github.example/o/r|5' "$nada" "$vale"
 # Depois de uma opção com valor, -R pode ser opção ou parte dele: barra sem chegar ao gh.
-for c in '5 --body-file nota -R o/r' '5 --body "ok" -R o/r''5 --body "ver -R x/y"' '5 --body "" -R o/r' '5 --body=ok -R o/r' '5 --subject x --repo o/r' \
+for c in '5 --body-file nota -R o/r' '5 --body "ok" -R o/r' '5 --body "ver -R x/y"' '5 --body "" -R o/r' '5 --body=ok -R o/r' '5 --subject x --repo o/r' \
     '5 -b x --repo=o/r' '5 -sb x -Ro/r' '5 -tx -R o/r' '5 -t x -sR o/r'; do
     outro BLOQ "gh pr merge $c" '' "$vale" "$vale"
 done
@@ -414,12 +414,13 @@ aprova "$(git -C "$repo" rev-parse HEAD)" APROVADO
 for c in 'git push origin $(git rev-parse HEAD):main' 'git push origin "$(git rev-parse HEAD):main"' 'git push origin +$(git rev-parse HEAD):main' \
     'git push origin "$(git rev-parse HEAD)":refs/heads/main' 'git push origin `git rev-parse HEAD`:main' \
     'git push origin `git log -n 1 --format=%H`:main' 'git push origin $SHA:main' 'git push origin $(git rev-parse HEAD)~1:main' \
-    'git push origin $(a):feat/x $(b):main'; do
+    'git push origin $(git rev-parse HEAD)^{commit}:main' 'git push origin $(a):feat/x $(b):main'; do
     motivo 'por extenso' "$c"
 done
 rm -rf "$repo/.git/auditoria/$(git -C "$repo" rev-parse HEAD)"
 for c in 'git push origin $(git rev-parse HEAD):feat/x' 'git push origin "$(git branch --show-current)"' 'git push origin $BRANCH && echo ":main"' \
-    'git push origin "$(git branch --show-current)" && echo ":main"'; do confere LIVRE "$c"; done
+    'git push origin "$(git branch --show-current)" && echo ":main"' 'git push origin "$(git branch --show-current)"\nIMAGE=app:main make' \
+    'git push origin "$(git branch --show-current)"\napp:main' 'git push origin $(git rev-parse HEAD):HEAD' 'git push origin $(git rev-parse HEAD):@'; do confere LIVRE "$c"; done
 
 # Curinga em que a branch atual não cabe, e tag, não são push na base.
 git -C "$repo" checkout -q main
@@ -431,6 +432,7 @@ for c in "${cabe[@]}"; do confere BLOQ "$c"; done
 for c in 'git push origin tag v1 main' 'git push origin HEAD:main' 'git push origin feat/x:main'; do confere BLOQ "$c"; done
 aprova "$(git -C "$repo" rev-parse HEAD)" APROVADO
 for c in "${cabe[@]}"; do confere LIVRE "$c"; done
+for c in 'git push origin $(git rev-parse HEAD):HEAD' 'git push origin $(git rev-parse HEAD):@'; do motivo 'por extenso' "$c"; done
 rm -rf "$repo/.git/auditoria/$(git -C "$repo" rev-parse HEAD)"
 
 # cd dentro do comando, com a sessão fora do repositório.

@@ -77,8 +77,9 @@ confere_push() { # dir args...
     local b re resto ult=$((${#refs[@]} - 1))
     if [ $ult -ge 0 ] && [[ ${refs[ult]} == *\$ && ${refs[ult]} != *:* ]]; then
         resto=$(depois)
-        for b in $(bases "$dir"); do
-            re=$'\n''[^[:space:]:]*:(refs/heads/)?'"$b"'([[:space:]]|$)'
+        for b in $(bases "$dir") HEAD @; do
+            # colado no ")" só vale sufixo (~1, ^{…}, /x): letra ou número é outra linha do comando
+            re=$'\n''([^[:alnum:]_=[:space:]:][^[:space:]:]*)?:(refs/heads/)?'"$b"'([[:space:]]|$)'
             [[ $resto =~ $re ]] && { refs[ult]+=:$b; break; }
         done
     fi
