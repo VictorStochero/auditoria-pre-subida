@@ -107,6 +107,7 @@ confere_pr_merge() { # dir args...
             continue
         fi
         [[ $a =~ ^(--(body|subject)(=|$)|-[dmrs]*[bt]|#($|[^0-9])) ]] && texto=1 # comentário conta como texto; #12 é o PR
+        [[ $a == *'`'* || $a == *[\$\<\\] ]] && texto=1 # $( ), crase, <( ) e \ no fim da linha cortam o comando
         [[ $a == --auto || $a == --auto=true ]] && auto=1 # antes do pula por causa de --body ""
         [ $texto = 0 ] || continue # depois de um texto, nem alvo nem --disable-auto são confiáveis
         if [ $pula = 1 ]; then pula=0; continue; fi
@@ -118,9 +119,11 @@ confere_pr_merge() { # dir args...
             *) [ -z "$alvo" ] && alvo=$a ;;
         esac
     done
+    # o corte esconde o --auto em outro pedaço: havendo texto ou corte, vale o comando inteiro
+    [ $texto = 0 ] || [[ ! $norm =~ (^|[[:space:]])--auto(=true)?([[:space:]]|$) ]] || auto=1
     [ $auto = 0 ] || bloqueia "gh pr merge --auto mescla depois commits que ninguém auditou; mescle sem --auto."
     [ $le_repo = 0 ] || bloqueia "gh pr merge com -R sem valor."
-    [ $texto = 0 ] || [ -n "$alvo" ] || bloqueia "gh pr merge com --body/--subject ou comentário sem o PR antes: ponha o número do PR logo depois de 'merge'."
+    [ $texto = 0 ] || [ -n "$alvo" ] || bloqueia "gh pr merge com --body/--subject, comentário, substituição de comando ou linha continuada sem o PR antes: ponha o número do PR logo depois de 'merge'."
     local estado sha motivo="" resta=$((10 - SECONDS)) falha="não consegui ler o PR pelo gh para conferir a auditoria."
     [ $resta -gt 0 ] || bloqueia "$falha"
     # 10 s no total: o hook é morto aos 20 s e, morto, não bloqueia. exec e 2>/dev/null para o gh não segurar o stderr.
@@ -136,7 +139,8 @@ confere_pr_merge() { # dir args...
 }
 
 set -f
-# No sed: "#12" sem aspas depois de espaço é comentário do shell; vira ##12 para a regra de comentário pegar.
+# "#12" sem aspas depois de espaço é comentário do shell: vira ##12 para a regra de comentário pegar.
+norm=$(printf '%s\n' "$cmd" | sed -E 's/\\n/\n/g; s/(&&|\|\||;|\||\(|\))/\n/g; s/([[:space:]])#([0-9])/\1##\2/g; s/["'"'"']//g')
 while IFS= read -r seg; do
     # shellcheck disable=SC2086
     set -- $seg
@@ -174,5 +178,5 @@ while IFS= read -r seg; do
             esac
             ;;
     esac
-done < <(printf '%s\n' "$cmd" | sed -E 's/\\n/\n/g; s/(&&|\|\||;|\||\(|\))/\n/g; s/([[:space:]])#([0-9])/\1##\2/g; s/["'"'"']//g')
+done <<<"$norm"
 exit 0

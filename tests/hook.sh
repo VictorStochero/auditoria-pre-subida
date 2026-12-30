@@ -206,7 +206,7 @@ outro BLOQ 'gh pr merge -R o/r 5' 'o/r|5' "$vale" "$nada"
 outro BLOQ 'GH_REPO=o/r gh pr merge 5' 'o/r|5' "$vale" "$nada"
 outro LIVRE 'GH_REPO=x/y gh pr merge 5 -R o/r' 'o/r|5' "$nada" "$vale"
 # Comentário conta como texto; "#12" é número de PR.
-for c in '5 # -R x/y' '5 #nota -R x/y' '5 --author-email "" # -R x/y' '5 --body "a # b" --auto'; do
+for c in '5 # -R x/y' '5 #nota -R x/y' '5 #2 -R x/y' '5 --author-email "" # -R x/y' '5 --body "a # b" --auto'; do
     outro BLOQ "gh pr merge $c" '' "$vale" "$vale"
 done
 outro LIVRE 'gh pr merge 5 # nota' '|5' "$vale" "$nada"
@@ -233,12 +233,15 @@ motivo() { # trecho-do-motivo comando
     s=$(json "$2" | GH_JSON=$vale bash "$raiz/hooks/exige-auditoria.sh" 2>&1)
     if [ $? = 2 ] && [[ $s == *"$1"* ]]; then ok "BLOQ ($1): $2"; else ruim "sem o motivo '$1': $2"; fi
 }
+semalvo() { # argumentos do merge: barra pedindo o número, sem chamar o gh
+    rm -f "$tmp/gh-alvo"
+    motivo 'logo depois de' "gh pr merge $1"
+    [ ! -e "$tmp/gh-alvo" ] || ruim "chamou o gh: $1"
+}
 for c in '--squash --subject "corrige #12"' '--squash --body "corrige 12"' '-s -t "ver #12" 15' '-sb "x 12"' '-st"x 12"' \
     '--body="x 12"' '--subject="x 12"' '--squash --body "duas palavras" 12' '--squash --body ok' '--body "a (b); c" 12' \
     '--squash #12' '--squash # 12'; do
-    rm -f "$tmp/gh-alvo"
-    motivo 'logo depois de' "gh pr merge $c"
-    [ ! -e "$tmp/gh-alvo" ] || ruim "chamou o gh: $c"
+    semalvo "$c"
 done
 # "#12" entre aspas é o PR; sem aspas depois de espaço é comentário do shell.
 for c in '"#12"' "'#12'"; do outro LIVRE "gh pr merge $c" '|#12' "$vale" "$nada"; done
@@ -258,6 +261,21 @@ for c in '--body-file nota 12' '-F nota 12' '--author-email a@b.dev 12' '--match
 done
 outro LIVRE 'gh pr merge https://github.com/o/r/pull/12 --body "x"' '|https://github.com/o/r/pull/12' "$vale" "$nada"
 outro LIVRE 'gh pr merge feat/x -t "y 12"' '|feat/x' "$vale" "$nada"
+# $( ), crase, <( ) e linha continuada cortam o comando: sem o PR antes, barra.
+for c in '--match-head-commit "$(git rev-parse HEAD)" 12' '--match-head-commit $(git rev-parse HEAD) 12' '-F $(mktemp) 12' \
+    '--match-head-commit "`git rev-parse HEAD`" 12' '--match-head-commit `git rev-parse HEAD` 12' '-F `mktemp` 12' \
+    '-F <(echo x) 12' '--squash \\n 12' '--squash \\n --delete-branch'; do
+    semalvo "$c"
+done
+for c in '12 --match-head-commit "$(git rev-parse HEAD)" --squash' '12 --subject "fix(x): y" --squash' '12 \\n --squash' \
+    '12 --body x && git pull --autostash'; do
+    outro LIVRE "gh pr merge $c" '|12' "$vale" "$nada"
+done
+# O corte esconde o --auto em outro pedaço: havendo texto ou corte, vale o comando inteiro.
+for c in '12 --match-head-commit "$(git rev-parse HEAD)" --auto' '12 --subject "fix(x): y" --auto' '12 -b "a; b" --auto' \
+    '12 --body "a && b" --auto=true' '12 -t "a | b" --auto' '12 --body "linha 1\nlinha 2" --auto' '12 --squash \\n --auto'; do
+    motivo 'ninguém auditou' "gh pr merge $c"
+done
 # Linha sem fim ou sem o sha não é leitura do PR.
 GH_CRU="vale $sha" marca BLOQ 'gh devolve linha sem fim' "$vale"
 GH_CRU=$'vale\n' marca BLOQ 'gh devolve linha sem o sha' "$vale"
