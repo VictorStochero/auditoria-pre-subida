@@ -1,6 +1,6 @@
 # auditoria-pre-subida
 
-Plugin do Claude Code (pt-BR) que **audita a branch antes de subir**: o diff é conferido contra o guia de arquitetura do projeto, segurança e boas práticas da stack, e um verificador adversarial tenta derrubar os achados. Um hook bloqueia `gh pr create`, `gh pr merge` e `git push` direto numa branch base enquanto o commit não tiver veredito aprovado.
+Plugin do Claude Code (pt-BR) que **audita a branch antes de subir**: o diff é conferido contra o guia de arquitetura do projeto, segurança e boas práticas da stack, e um verificador adversarial tenta derrubar os achados. Um hook bloqueia `gh pr create`, `gh pr merge` e o `git push` do agente para uma branch base enquanto o commit não tiver veredito aprovado.
 
 Funciona em qualquer projeto (Laravel, Python, JS/TS), só com o Claude Code. Não precisa de Orca nem de outro plugin.
 
@@ -11,7 +11,7 @@ Funciona em qualquer projeto (Laravel, Python, JS/TS), só com o Claude Code. N�
 /plugin install auditoria-pre-subida@stochero
 ```
 
-Requisitos: `git` ≥ 2.31, `bash` (no Windows, o do Git for Windows) e `gh` autenticado para PR e merge.
+Requisitos: Claude Code ≥ 2.1.172, `git` ≥ 2.31, `bash` (no Windows, o do Git for Windows) e `gh` autenticado para PR e merge.
 
 ## Ativar num projeto
 
@@ -58,20 +58,75 @@ Reprovou: corrija, commite e rode de novo, qualquer que seja a prioridade dos ac
 
 ## O que o hook bloqueia
 
-| Comando | Exige |
+Só em repositório ativado (acima). O hook lê os comandos das ferramentas Bash, PowerShell e Monitor. `VEREDITO: PARCIAL` não vale como aprovado.
+
+| Comando do agente | Exige |
 |---|---|
-| `gh pr create` | veredito APROVADO do `HEAD` (ou do `--head`) |
-| `gh pr merge` | veredito local do head do PR, ou a linha `auditoria-pre-subida: APROVADO <sha>` no corpo de PR que não é de fork, ou em comentário de dono, membro ou colaborador (merge feito em outra máquina) |
-| `gh pr merge --auto` | sempre barrado: mescla depois commits que ninguém auditou (`--disable-auto` passa). Limites: citar `--auto` no `--body` do próprio merge também barra, e citar ali `--disable-auto` pula a conferência; `--auto=1` e outras grafias raras passam |
-| `git push` para branch base | veredito do commit enviado, ou commit que já está no remoto; merge local vale pelo segundo pai aprovado se o primeiro já estiver no remoto (ou passar pela mesma regra) |
+| `git push` para branch base | veredito APROVADO do commit enviado, ou commit que já está nessa mesma base do remoto; merge local vale pelo segundo pai aprovado se o primeiro já estiver nessa mesma base do remoto (ou passar pela mesma regra) |
+| `git push --no-verify` | barrado em qualquer branch, porque pularia a conferência; é achado pelo texto, com os limites abaixo |
+| `gh pr create` (ou `new`) | veredito do `--head`; sem ele, ou se não der para saber qual é, do `HEAD` |
+| `gh pr merge` | veredito local do head do PR, ou o marcador no PR (merge feito em outra máquina) |
+| `gh pr merge --auto` | barrado, porque mescla depois commits que ninguém auditou; é achado pelo texto, com os limites abaixo |
 
-O marcador tem de começar a linha (vale com marcador de lista, negrito ou crase); linha citada (`>`) ou no meio de frase não vale. Em PR de fork, ele vai em comentário de quem tem vínculo com o repositório. Limites: dentro de bloco de código de quem tem vínculo, a linha vale; `MEMBER` é vínculo com a organização e não garante escrita no repositório.
+Branch de trabalho, tag e apagar branch não exigem veredito. Bases padrão: `main master homologacao desenvolvimento develop production producao staging` e a `origin/HEAD` do repositório. Para trocar, defina `AUDITORIA_BASES` (separadas por espaço) no `env` do `settings.json`.
 
-Com `-R`/`--repo` (ou `GH_REPO=` no próprio comando), o `gh pr merge` é conferido no PR do repositório indicado; ponha o `-R` antes de `--body`/`--subject`, porque depois deles barra. Limites: a ativação é a da pasta; `-R` na linha continuada com `\` ou depois de texto com `;`, `|`, `&` ou parênteses não é visto, nem `export GH_REPO` e `gh pr -R dono/repo merge`; `-R "$VAR"` barra; comentário que começa por dígito (`5 #2 -R x/y`) não conta como texto.
+### O envio (`git push`)
 
-Só em repositório ativado (acima). `VEREDITO: PARCIAL` não vale como aprovado em nenhum deles. Push da sua branch de trabalho é livre. Bases padrão: `main master homologacao desenvolvimento develop production producao staging` e a `origin/HEAD` do repositório. Para trocar, defina `AUDITORIA_BASES` (separadas por espaço) no `env` do `settings.json`.
+Quem confere é o `pre-push` do git, que recebe do próprio git o remoto, a branch e o commit, sem ler o comando. Ao achar um `git push`, o hook instala ou atualiza, no repositório da sessão e das pastas que descobre em `cd` ou `git -C`:
 
-Para desligar num projeto, tire o `.auditoria-pre-subida` da branch base, por um commit auditado. Apagá-lo só na branch de trabalho não desliga: o arquivo presente numa base de qualquer remoto (`<remoto>/<base>`, como ficou no último `git fetch`) também ativa o bloqueio. Num clone que nunca buscou a base (`--single-branch` de outra branch), essa checagem não tem o que ler até um `git fetch <remoto> <base>`. Na máquina inteira, `/plugin disable auditoria-pre-subida@stochero`.
+- `<git-common-dir>/auditoria/pre-push`: a trava;
+- `.git/hooks/pre-push`: um atalho para ela. Worktrees compartilham os dois.
+
+O gancho só age com `CLAUDE_CODE_CHILD_SESSION` no ambiente, que o Claude Code põe no que as ferramentas e os hooks dele abrem. O push de pessoa num terminal, inclusive o integrado das extensões de IDE, não muda (exceção nos limites). Em Claude Code anterior à 2.1.172 a variável não existe, e o push que o hook acha é barrado com o aviso para atualizar. O gancho também roda no `--dry-run`, que por isso é barrado igual.
+
+**Já existe um `pre-push`** (git-lfs, husky, `core.hooksPath`): a trava não mexe nele. Ela barra o push que o hook acha e mostra as linhas a colar. Elas vão logo depois do `#!`, antes de qualquer linha que leia a entrada, e o arquivo precisa ser executável. As linhas só agem em repositório com o `.auditoria-pre-subida` na raiz do worktree ou com a trava já instalada; nos outros o push segue, também num gancho global. No husky, o arquivo é o `.husky/pre-push`. Sem o `.husky/_/pre-push` (dependências não instaladas), o git não roda gancho nenhum: o push que o hook acha é barrado até instalar as dependências ou rodar o script `prepare` do projeto. Num gancho versionado, as linhas valem para todo o time: num projeto ativado, quem usa o Claude Code sem o plugin terá o push recusado.
+
+**Para remover**: apague `.git/hooks/pre-push` (se for o atalho da trava) ou as linhas coladas, e `.git/auditoria/pre-push`. Desligar o plugin não remove o que já foi instalado.
+
+Ferramenta que instala gancho depois (`git lfs install`, lefthook, pre-commit) pode encontrar o atalho: apague-o, instale a ferramenta e cole as linhas.
+
+Limites do envio:
+
+- `git -c core.hooksPath=…`, `git config core.hooksPath` no mesmo comando, `git send-pack` e `gh api` não passam pelo gancho; `HUSKY=0` pula o do husky.
+- Sem `CLAUDE_CODE_CHILD_SESSION` o gancho não age: `sudo`, `env -i`, `env -u CLAUDE_CODE_CHILD_SESSION` e `CLAUDE_CODE_CHILD_SESSION= git push` passam. `AUDITORIA_BASES=… git push` na própria linha troca as bases.
+- O push dentro de um tmux que já estava aberto antes não tem a marca e passa.
+- Um terminal aberto de dentro do Claude Code herda a variável e conta como agente. Quanto ao comando com `!`, a documentação não diz se recebe a variável, e não foi testado.
+- O primeiro push de um repositório sem o gancho pode passar se o hook não descobrir a pasta: clone novo acessado por `cd` com variável ou pasta com espaço, `git clone … && cd … && git push`, ou push feito por dentro de um script.
+- `--no-verify` e push com `pre-push` alheio são lidos no texto, não pelo git. O texto cobre: `git push` direto e a opção na mesma linha (ou após espaço e `\`), em pasta que o hook descobre. `$( )` simples costuma ser lido. Outra forma pode escapar, como: `;`, `&`, `|` ou parêntese entre `git` e a opção, até em aspas; `$( )` aninhado; `-c`/`-C` com espaço; `git.exe` com `$( )`; opção de variável ou `xargs`; script; apelido do git; `--git-dir <pasta>`; lançador fora da lista abaixo; pasta em variável, sessão fora do repositório. Linha de heredoc ou mensagem iniciada por push conta.
+- Com `pre-push` alheio sem as linhas, a pasta que o hook não descobre (`cd` com variável, `bash -c "cd … && git push"`) pode escapar em todo envio, não só no primeiro.
+- Com as linhas num gancho global, uma branch sem o arquivo de ativação, num clone sem o script, sobe sem conferência, mesmo com o arquivo na base.
+- Em Claude Code anterior à 2.1.172, o push que o hook não acha passa: o gancho não reconhece o agente.
+- Commit que já está nessa mesma base do remoto sobe, mesmo que o push recue a branch.
+
+### O `gh`, pelo texto do comando
+
+O merge acontece no GitHub, então `gh pr create` e `gh pr merge` são lidos antes de rodar.
+
+O marcador é a linha `auditoria-pre-subida: APROVADO <sha>`, no corpo de PR que não é de fork ou em comentário de dono, membro ou colaborador. Ela tem de começar a linha (vale com marcador de lista, negrito ou crase); citada (`>`) ou no meio de frase não vale.
+
+No `gh pr merge`, o número do PR e o `-R` vêm logo depois de `merge`, antes de qualquer opção com valor (`--body`, `--subject`, `--body-file`, `--match-head-commit`, `--author-email`). Sem número e sem nada disso, o conferido é o PR da branch atual. Barra quando falta o número: antes dessas opções, de comentário (`#`), variável, `$(…)`, crase ou linha continuada, no `xargs`, e depois de `gh pr checkout`, `git checkout` ou `git switch` no mesmo comando. A leitura do PR tem 10 s no total; estourou, barra, e basta repetir. Com `-R`/`--repo` (ou `GH_REPO=` no comando), o PR conferido é o do repositório indicado.
+
+O comando é visto também depois de `do`, `then`, `if`, `while`, `!`, `{`, `&`, `try`, `catch`, `finally`, `else`, de `VAR="a b"` e de `time`, `timeout`, `env`, `command`, `exec`, `nohup`, `nice`, `sudo`, `xargs`, `bash -c` e `eval`.
+
+A trava lê o texto e cobre as formas acima; outra pode escapar. Limites conhecidos:
+
+- Não são vistos `gh api …/merge`, `gh pr -R dono/repo merge`, `export GH_REPO`, apelidos, outros lançadores (`setsid`, `find -exec`, `timeout "$T"`), comando entre crases, `{gh` colado, `sudo -u git git …` nem `VAR="a $(x) b"`, `VAR="a;b"` (separador sem espaço) ou `bash -c 'VAR="a b" gh …'`.
+- Também não são vistos `$r = gh pr merge 12` e `function f { … }` no PowerShell, nem o executável entre aspas (`"gh" pr merge 12`).
+- Barram à toa: `MSG="veja; gh pr merge 12" git status` (depois de `;`, `&&`, `|` ou parêntese, o texto do valor é lido como comando) e `git commit -m 'explica $(gh pr merge 12)'`.
+- O `$( )` de um comando git e o valor de `VAR="…"` são lidos no fim da linha: em `git tag -m "$(gh pr merge 12)" && cd ../outro` e em `echo "sobe X=" && gh pr merge 12 && echo " fim" && cd ../outro`, vale a pasta do `cd`. Em `(cd ../repo && git log "$(gh pr create --fill)")`, vale a pasta de fora do parêntese.
+- Uma linha com milhares de `VAR="a b"`, ou de `$( )` num mesmo git, passa dos 20 s do hook, e hook morto não bloqueia.
+- Pasta: o `cd` vale quando a pasta existe e é literal. Com variável, `$(…)`, espaço no nome, `cd -`, `popd` ou depois de `bash -c`/`sudo`, vale a anterior. Parêntese solto em texto pode confundir o `(cd …)`. `\n` em caminho do Windows é lido como quebra de linha.
+- `git commit && gh pr create` confere o commit de antes (o merge confere de novo). Um `--head <branch>` citado no `--body` é conferido no lugar do `HEAD`.
+- `git checkout -- arquivo && gh pr merge` sem número barra à toa.
+- Citar `--auto` no `--body` do próprio merge barra (use `--body-file`). Com opção com valor ou corte, `--auto` em qualquer ponto do comando barra. `--auto=1` passa. `--disable-auto` só vale antes de qualquer opção com valor. O `--auto` e o `-R` escritos num `VAR="…"` ou no `$( )` de um git também contam.
+- Um `-R` depois de opção com valor barra, mesmo em outro trecho (`&& grep -R`), salvo se o `-R` do merge já veio antes; aí um segundo `-R` escondido por um corte não é visto. `-R "$VAR"` barra.
+- O merge depois de `xargs -d '\n'`, e o `(…)` no lugar do PR no PowerShell, conferem o PR da branch. A ativação é a da pasta, mesmo com `-R`.
+- Marcador dentro de bloco de código de quem tem vínculo vale; `MEMBER` é vínculo com a organização, não garante escrita.
+- Bash 3.2 (macOS) e Git Bash não foram testados.
+
+### Desligar num projeto
+
+Tire o `.auditoria-pre-subida` da branch base, por um commit auditado. Apagá-lo só na branch de trabalho não desliga: o arquivo numa base de qualquer remoto (`<remoto>/<base>`, como ficou no último `git fetch`) também ativa. Num clone que nunca buscou a base (`--single-branch` de outra branch), essa checagem não tem o que ler até um `git fetch <remoto> <base>`. Na máquina inteira, `/plugin disable auditoria-pre-subida@stochero`, mais a remoção do gancho já instalado (acima).
 
 ## Ferramentas opcionais
 
